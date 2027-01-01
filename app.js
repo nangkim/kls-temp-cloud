@@ -17,6 +17,23 @@ const els = {
   emptyNewBtn: $('#empty-new-btn'),
   emptyForwardBtn: $('#empty-forward-btn'),
   emptySmsBtn: $('#empty-sms-btn'),
+  emptyBulkBtn: $('#empty-bulk-btn'),
+  bulkBtn: $('#bulk-btn'),
+  bulkLinkBtn: $('#bulk-link-btn'),
+  bulkDialog: $('#bulk-dialog'),
+  bulkCloseBtn: $('#bulk-close-btn'),
+  bulkDoneBtn: $('#bulk-done-btn'),
+  bulkCount: $('#bulk-count'),
+  bulkPrefix: $('#bulk-prefix'),
+  bulkGenerateBtn: $('#bulk-generate-btn'),
+  bulkDownloadTxt: $('#bulk-download-txt'),
+  bulkDownloadCsv: $('#bulk-download-csv'),
+  bulkCopyBtn: $('#bulk-copy-btn'),
+  bulkSummary: $('#bulk-summary'),
+  bulkPreview: $('#bulk-preview'),
+  bulkOpenInput: $('#bulk-open-input'),
+  bulkOpenBtn: $('#bulk-open-btn'),
+  bulkError: $('#bulk-error'),
   smsBtn: $('#sms-btn'),
   forwardBtn: $('#forward-btn'),
   forwardBtnCard: $('#forward-btn-card'),
@@ -117,6 +134,9 @@ const view = {
   installPrompt: null,
   creating: false,
   labelFilter: 'All',
+  bulk: {
+    addresses: [],
+  },
   sms: {
     countries: null,
     numbers: [],
@@ -1960,6 +1980,174 @@ function closeQrDialog() {
   else els.qrDialog.removeAttribute('open');
 }
 
+/* ---------------- bulk MailTempo addresses ---------------- */
+
+const BULK_ALPHABET = 'abcdefghijkmnopqrstuvwxyz23456789';
+const BULK_MAX = 10000;
+
+function bulkRandomBytes(length) {
+  const out = new Uint8Array(length);
+  if (crypto.getRandomValues) {
+    for (let i = 0; i < length; i += 65536) {
+      crypto.getRandomValues(out.subarray(i, Math.min(length, i + 65536)));
+    }
+  } else {
+    for (let i = 0; i < length; i++) out[i] = Math.floor(Math.random() * 256);
+  }
+  return out;
+}
+
+function generateMailtempoAddresses(count, prefixRaw) {
+  const prefix = String(prefixRaw || 'kls').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'kls';
+  const suffixLen = Math.max(8, Math.min(12, 30 - prefix.length));
+  const out = [];
+  const seen = new Set();
+  while (out.length < count) {
+    const bytes = bulkRandomBytes((count - out.length) * suffixLen);
+    let pos = 0;
+    while (pos + suffixLen <= bytes.length && out.length < count) {
+      let suffix = '';
+      for (let i = 0; i < suffixLen; i++) suffix += BULK_ALPHABET[bytes[pos++] % BULK_ALPHABET.length];
+      const email = `${prefix}${suffix}@${MAILTEMPO_DOMAIN}`;
+      if (seen.has(email)) continue;
+      seen.add(email);
+      out.push(email);
+    }
+  }
+  return out;
+}
+
+function renderBulkPreview() {
+  const list = view.bulk.addresses;
+  const has = list.length > 0;
+  els.bulkSummary.textContent = has
+    ? `${list.length.toLocaleString()} MailTempo addresses generated`
+    : 'No addresses generated yet.';
+  els.bulkPreview.textContent = has
+    ? `${list.slice(0, 50).join('\n')}${list.length > 50 ? `\n… and ${(list.length - 50).toLocaleString()} more` : ''}`
+    : 'Click Generate to create addresses.';
+  for (const btn of [els.bulkDownloadTxt, els.bulkDownloadCsv, els.bulkCopyBtn]) btn.disabled = !has;
+}
+
+function handleBulkGenerate() {
+  els.bulkError.classList.add('hidden');
+  els.bulkError.textContent = '';
+  const count = Math.max(1, Math.min(BULK_MAX, Number.parseInt(els.bulkCount.value, 10) || BULK_MAX));
+  els.bulkCount.value = String(count);
+  view.bulk.addresses = generateMailtempoAddresses(count, els.bulkPrefix.value);
+  els.bulkOpenInput.value = view.bulk.addresses[0] || '';
+  renderBulkPreview();
+  showToast(`Generated ${count.toLocaleString()} MailTempo addresses`);
+}
+
+function downloadBlobFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function handleBulkDownload(format) {
+  const list = view.bulk.addresses;
+  if (!list.length) {
+    showToast('Generate addresses first');
+    return;
+  }
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+  if (format === 'csv') {
+    const rows = ['email,local_part,domain', ...list.map((email) => {
+      const [local, domain] = email.split('@');
+      return `${email},${local},${domain}`;
+    })];
+    downloadBlobFile(new Blob([rows.join('\n') + '\n'], { type: 'text/csv' }), `kls-mailtempo-${list.length}-${stamp}.csv`);
+    showToast('CSV downloaded');
+  } else {
+    downloadBlobFile(new Blob([list.join('\n') + '\n'], { type: 'text/plain' }), `kls-mailtempo-${list.length}-${stamp}.txt`);
+    showToast('TXT downloaded');
+  }
+}
+
+function handleBulkCopy() {
+  if (!view.bulk.addresses.length) {
+    showToast('Generate addresses first');
+    return;
+  }
+  copyText(view.bulk.addresses.join('\n'), `Copied ${view.bulk.addresses.length.toLocaleString()} addresses`);
+}
+
+async function openBulkAddress() {
+  els.bulkError.classList.add('hidden');
+  els.bulkError.textContent = '';
+  const raw = String(els.bulkOpenInput.value || '').trim().toLowerCase();
+  const match = raw.match(/^([a-z0-9][a-z0-9._-]*[a-z0-9])@mailtempo\.com$/);
+  if (!match) {
+    els.bulkError.textContent = 'Enter a MailTempo address ending with @mailtempo.com.';
+    els.bulkError.classList.remove('hidden');
+    els.bulkOpenInput.focus();
+    return;
+  }
+  const local = match[1];
+  const err = validateName(local, 'mailtempo');
+  if (err) {
+    els.bulkError.textContent = err;
+    els.bulkError.classList.remove('hidden');
+    els.bulkOpenInput.focus();
+    return;
+  }
+  const email = `${local}@${MAILTEMPO_DOMAIN}`;
+  const existing = state.mailboxes.find((mb) => mb.provider === 'mailtempo' && mb.email.toLowerCase() === email);
+  if (existing) {
+    closeBulkDialog();
+    selectMailbox(existing.id);
+    showToast('Mailbox already saved');
+    return;
+  }
+  els.bulkOpenBtn.disabled = true;
+  try {
+    const mailbox = await createMailtempoMailbox(local);
+    mailbox.label = 'Temp';
+    state.mailboxes.unshift(mailbox);
+    state.activeId = mailbox.id;
+    view.messages.delete(mailbox.id);
+    view.activeMessageId = null;
+    view.activeMessage = null;
+    view.readerState = 'empty';
+    view.search = '';
+    view.labelFilter = 'All';
+    els.searchInput.value = '';
+    saveState();
+    closeBulkDialog();
+    renderAll();
+    showToast(`Opened ${mailbox.email}`);
+    syncActive();
+  } catch (err) {
+    els.bulkError.textContent = err.message || 'Could not open this address.';
+    els.bulkError.classList.remove('hidden');
+  } finally {
+    els.bulkOpenBtn.disabled = false;
+  }
+}
+
+function openBulkDialog() {
+  els.bulkError.classList.add('hidden');
+  els.bulkError.textContent = '';
+  if (!els.bulkCount.value) els.bulkCount.value = String(BULK_MAX);
+  if (!els.bulkPrefix.value) els.bulkPrefix.value = 'kls';
+  if (!view.bulk.addresses.length) handleBulkGenerate();
+  else renderBulkPreview();
+  if (typeof els.bulkDialog.showModal === 'function') els.bulkDialog.showModal();
+  else els.bulkDialog.setAttribute('open', '');
+}
+
+function closeBulkDialog() {
+  if (typeof els.bulkDialog.close === 'function') els.bulkDialog.close();
+  else els.bulkDialog.removeAttribute('open');
+}
+
 /* ---------------- temp SMS (TempSMSBox public API) ---------------- */
 
 const SMS_API = 'https://tempsmsbox.com/api/v1';
@@ -2309,6 +2497,28 @@ function bindEvents() {
   els.emptyNewBtn.addEventListener('click', () => openNewDialog());
   els.emptyForwardBtn.addEventListener('click', openForwardDialog);
   els.emptySmsBtn.addEventListener('click', openSmsDialog);
+  if (els.emptyBulkBtn) els.emptyBulkBtn.addEventListener('click', openBulkDialog);
+  if (els.bulkBtn) els.bulkBtn.addEventListener('click', openBulkDialog);
+  if (els.bulkLinkBtn) els.bulkLinkBtn.addEventListener('click', () => {
+    closeNewDialog();
+    openBulkDialog();
+  });
+  els.bulkCloseBtn.addEventListener('click', closeBulkDialog);
+  els.bulkDoneBtn.addEventListener('click', closeBulkDialog);
+  els.bulkGenerateBtn.addEventListener('click', handleBulkGenerate);
+  els.bulkDownloadTxt.addEventListener('click', () => handleBulkDownload('txt'));
+  els.bulkDownloadCsv.addEventListener('click', () => handleBulkDownload('csv'));
+  els.bulkCopyBtn.addEventListener('click', handleBulkCopy);
+  els.bulkOpenBtn.addEventListener('click', openBulkAddress);
+  els.bulkOpenInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      openBulkAddress();
+    }
+  });
+  els.bulkDialog.addEventListener('click', (e) => {
+    if (e.target === els.bulkDialog) closeBulkDialog();
+  });
   els.smsBtn.addEventListener('click', openSmsDialog);
   els.smsCloseBtn.addEventListener('click', closeSmsDialog);
   els.smsDoneBtn.addEventListener('click', closeSmsDialog);
@@ -2403,7 +2613,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName ? e.target.tagName : '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
-    const dialogOpen = [els.newDialog, els.forwardDialog, els.settingsDialog, els.qrDialog, els.smsDialog].some((d) => d && d.hasAttribute('open'));
+    const dialogOpen = [els.newDialog, els.forwardDialog, els.settingsDialog, els.qrDialog, els.smsDialog, els.bulkDialog].some((d) => d && d.hasAttribute('open'));
     if (e.key === 'Escape' && !dialogOpen && els.reader.classList.contains('open')) {
       view.activeMessageId = null;
       view.activeMessage = null;

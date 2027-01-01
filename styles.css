@@ -516,6 +516,18 @@ html[data-theme="light"] .label-chip.edu { color: #1d4ed8; }
 .guide-steps a:hover { text-decoration: underline; }
 .forward-note { font-size: 11.5px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; line-height: 1.5; }
 .forward-note b { color: var(--text-2); }
+.bulk-link { width: 100%; justify-content: center; border-style: dashed; }
+.bulk-controls { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.bulk-controls .sms-field { min-width: 120px; }
+.bulk-summary { font-weight: 600; }
+.bulk-preview {
+  margin: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2);
+  padding: 10px 11px; font-family: var(--mono); font-size: 11px; line-height: 1.55; color: var(--text-2);
+  max-height: 190px; overflow: auto; white-space: pre; user-select: text;
+}
+.bulk-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.bulk-open-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bulk-open-row .select-input { flex: 1; min-width: 200px; }
 .settings-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   border: 1px solid var(--border); background: var(--panel-2); border-radius: 12px; padding: 11px 12px;

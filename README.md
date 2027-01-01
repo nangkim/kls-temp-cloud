@@ -25,6 +25,7 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 - **Hardened front-end** — CSP meta policy, no-referrer, sandboxed email reader, no third-party trackers, vendored QR library
 - **Categories / labels** — tag addresses as Gmail, EDU, Work, Teacher, Temp, Personal, Shopping or Other and filter the sidebar
 - **Real inbox bridge** — step-by-step forwarding wizard for Gmail, EDU, work and teacher inboxes; Maildrop is the forwarding target and the local vault keeps opened mail
+- **Bulk MailTempo generator** — generate up to 10,000 random `@mailtempo.com` addresses instantly, download as TXT/CSV, copy all, and open any address as a mailbox
 - **Temp SMS numbers** — pick a free public number by country (TempSMSBox API), read incoming SMS, detect and copy OTP codes automatically; public numbers, use for tests only
 - Hide/delete message, mobile reader with back navigation
 - Dark / light theme and installable PWA with offline shell and a "New temp address" app shortcut
