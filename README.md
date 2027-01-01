@@ -7,7 +7,8 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 ## Features
 
 - Create random or custom-name temp addresses
-- Two providers:
+- Three providers:
+  - **MailTempo** (public inbox on `mailtempo.com`, mail kept 60 days, default — passes strict signups such as doremi.ai; mail is fetched once a minute, so delivery can take up to about 75 seconds)
   - **Guerrilla Mail** (private session token, rotating domains, mail kept about 1 hour)
   - **Maildrop** (public inbox on `maildrop.cc`, mail kept up to 24 hours)
 - Multiple saved mailboxes on the device, with background polling for inactive mailboxes
@@ -30,10 +31,11 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 
 ## How it works
 
-This is the static cloud edition of KLS Temp. It talks directly from the browser to the public Guerrilla Mail and Maildrop APIs using CORS. Address metadata is stored in `localStorage`; message bodies are kept only in memory for the current tab.
+This is the static cloud edition of KLS Temp. It talks directly from the browser to the public Guerrilla Mail, Maildrop and MailTempo APIs using CORS. Address metadata is stored in `localStorage`; opened messages and metadata are cached in the IndexedDB vault.
 
 Limits inherited from the free providers:
 
+- MailTempo inboxes are public: anyone who knows the address can read them. Mail is kept for 60 days and fetched once a minute, so delivery can take up to about 75 seconds.
 - Guerrilla Mail keeps a session alive for about 1 hour of inactivity and deletes old mail after about 1 hour.
 - Maildrop inboxes are public: anyone who knows the mailbox name can read them, and mail is kept up to 24 hours.
 - Custom domains, inbound SMTP/IMAP, SMS and webhooks belong to the full self-hosted KLS Temp server edition.
