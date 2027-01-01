@@ -1,5 +1,7 @@
 # KLS Temp Cloud
 
+**Live app: https://nangkim.github.io/kls-temp-cloud/**
+
 Free 24/7 disposable inbox that runs entirely in the browser and is hosted on GitHub Pages — no server, no PC, no installation required.
 
 ## Features
@@ -25,7 +27,9 @@ Limits inherited from the free providers:
 - Maildrop inboxes are public: anyone who knows the mailbox name can read them, and mail is kept up to 24 hours.
 - Custom domains, inbound SMTP/IMAP, SMS and webhooks belong to the full self-hosted KLS Temp server edition.
 
-## Run locally
+## Run locally (optional, developers only)
+
+The `127.0.0.1:3090` address only works while you are running a local test server on your own computer. For normal use, open the live app above.
 
 ```bash
 python -m http.server 3090 --directory .
