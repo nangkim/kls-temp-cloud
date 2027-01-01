@@ -13,6 +13,10 @@ const els = {
   themeBtn: $('#theme-btn'),
   newAddressBtn: $('#new-address-btn'),
   emptyNewBtn: $('#empty-new-btn'),
+  emptyForwardBtn: $('#empty-forward-btn'),
+  forwardBtn: $('#forward-btn'),
+  forwardBtnCard: $('#forward-btn-card'),
+  labelFilters: $('#label-filters'),
   mailboxList: $('#mailbox-list'),
   emptyState: $('#empty-state'),
   inboxView: $('#inbox-view'),
@@ -36,6 +40,7 @@ const els = {
   modalCloseBtn: $('#modal-close-btn'),
   cancelBtn: $('#cancel-btn'),
   nameInput: $('#name-input'),
+  labelSelect: $('#label-select'),
   domainHint: $('#domain-hint'),
   nameHint: $('#name-hint'),
   randomNameBtn: $('#random-name-btn'),
@@ -43,6 +48,13 @@ const els = {
   createBtn: $('#create-btn'),
   createLabel: $('#create-btn .btn-label'),
   createSpinner: $('#create-btn .btn-spinner'),
+  forwardDialog: $('#forward-dialog'),
+  forwardCloseBtn: $('#forward-close-btn'),
+  forwardDoneBtn: $('#forward-done-btn'),
+  forwardCreateBtn: $('#forward-create-btn'),
+  forwardAddressBox: $('#forward-address-box'),
+  forwardAddress: $('#forward-address'),
+  forwardCopyBtn: $('#forward-copy-btn'),
   toast: $('#toast'),
 };
 
@@ -71,6 +83,7 @@ const view = {
   toastTimer: null,
   installPrompt: null,
   creating: false,
+  labelFilter: 'All',
 };
 
 function uid() {
@@ -97,6 +110,7 @@ function loadState() {
       readIds: Array.isArray(m.readIds) ? m.readIds.map(String) : [],
       hiddenIds: Array.isArray(m.hiddenIds) ? m.hiddenIds.map(String) : [],
       knownIds: Array.isArray(m.knownIds) ? m.knownIds.map(String) : undefined,
+      label: String(m.label || 'Temp'),
     }));
     return {
       mailboxes,
@@ -123,6 +137,7 @@ function saveState() {
         readIds: m.readIds,
         hiddenIds: m.hiddenIds,
         knownIds: m.knownIds,
+        label: m.label || 'Temp',
       })),
       activeId: state.activeId,
       theme: state.theme,
@@ -136,6 +151,150 @@ function activeMailbox() {
   return state.mailboxes.find((m) => m.id === state.activeId) || null;
 }
 
+/* ---------------- local vault (IndexedDB) ---------------- */
+
+const VAULT_DB = 'klstemp-cloud-vault';
+const VAULT_STORE = 'messages';
+let vaultDbPromise = null;
+
+function vaultOpen() {
+  if (!('indexedDB' in window)) return Promise.resolve(null);
+  if (!vaultDbPromise) {
+    vaultDbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(VAULT_DB, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(VAULT_STORE)) {
+            const store = db.createObjectStore(VAULT_STORE, { keyPath: 'key' });
+            store.createIndex('mailboxId', 'mailboxId', { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+  return vaultDbPromise;
+}
+
+async function vaultGetAll(mailboxId) {
+  const db = await vaultOpen();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(VAULT_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_STORE).index('mailboxId').getAll(mailboxId);
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+async function vaultPutMessages(mailboxId, messages) {
+  const db = await vaultOpen();
+  if (!db || !messages || !messages.length) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(VAULT_STORE, 'readwrite');
+      const store = tx.objectStore(VAULT_STORE);
+      for (const msg of messages) {
+        store.put({ ...msg, key: `${mailboxId}:${msg.id}`, mailboxId, storedAt: msg.storedAt || Date.now() });
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function vaultPutMessage(mailboxId, msg) {
+  return vaultPutMessages(mailboxId, [msg]);
+}
+
+async function vaultDeleteMessage(mailboxId, id) {
+  const db = await vaultOpen();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(VAULT_STORE, 'readwrite');
+      tx.objectStore(VAULT_STORE).delete(`${mailboxId}:${id}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function vaultClearMailbox(mailboxId) {
+  const db = await vaultOpen();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(VAULT_STORE, 'readwrite');
+      const index = tx.objectStore(VAULT_STORE).index('mailboxId');
+      const req = index.openCursor(mailboxId);
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function mergeVault(mb, fetched) {
+  const stored = await vaultGetAll(mb.id);
+  const storedById = new Map(stored.map((m) => [String(m.id), m]));
+  const fetchedIds = new Set(fetched.map((m) => String(m.id)));
+  const merged = fetched.map((item) => {
+    const saved = storedById.get(String(item.id));
+    if (!saved) return item;
+    return {
+      ...saved,
+      ...item,
+      archived: false,
+      bodyHtml: saved.bodyHtml || item.bodyHtml,
+      to: saved.to || item.to,
+      contentType: saved.contentType || item.contentType,
+      stored: true,
+    };
+  });
+  for (const saved of stored) {
+    if (!fetchedIds.has(String(saved.id))) {
+      merged.push({ ...saved, archived: true });
+    }
+  }
+  merged.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  return merged;
+}
+
+async function hydrateVault(mb) {
+  if (!mb || view.messages.has(mb.id)) return;
+  const stored = await vaultGetAll(mb.id);
+  if (stored.length && !view.messages.has(mb.id)) {
+    view.messages.set(mb.id, stored.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
+    if (state.activeId === mb.id) {
+      renderSidebar();
+      renderList();
+    }
+  }
+}
+
 function providerLabel(provider) {
   return provider === 'maildrop' ? 'Maildrop' : 'Guerrilla Mail';
 }
@@ -147,8 +306,25 @@ function providerRetention(provider) {
 function randomLocalName(prefix = 'kls') {
   const alphabet = 'abcdefghijkmnopqrstuvwxyz23456789';
   let out = prefix;
-  for (let i = 0; i < 7; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
-  return out.slice(0, 24);
+  for (let i = 0; i < 13; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out.slice(0, 28);
+}
+
+function labelClass(label) {
+  const key = String(label || '').toLowerCase();
+  return ['gmail', 'edu', 'work', 'teacher'].includes(key) ? key : '';
+}
+
+function makeLabelChip(label) {
+  const chip = document.createElement('span');
+  chip.className = 'label-chip' + (labelClass(label) ? ` ${labelClass(label)}` : '');
+  chip.textContent = label || 'Temp';
+  return chip;
+}
+
+function filteredMailboxes() {
+  if (view.labelFilter === 'All') return state.mailboxes;
+  return state.mailboxes.filter((mb) => (mb.label || 'Temp') === view.labelFilter);
 }
 
 function normalizeName(raw) {
@@ -489,12 +665,15 @@ async function syncMailbox(mb, { manual = false, silent = false } = {}) {
     renderSidebar();
   }
   try {
-    const list = await fetchMessages(mb);
+    const fetched = await fetchMessages(mb);
     const hadKnown = Array.isArray(mb.knownIds);
     const knownSet = new Set(mb.knownIds || []);
-    const newOnes = hadKnown ? list.filter((m) => !knownSet.has(m.id)) : [];
+    const newOnes = hadKnown ? fetched.filter((m) => !knownSet.has(m.id)) : [];
+    const list = await mergeVault(mb, fetched);
+    await vaultPutMessages(mb.id, list);
     view.messages.set(mb.id, list);
-    mb.knownIds = list.map((m) => m.id).slice(0, 200);
+    const nextKnown = new Set([...(mb.knownIds || []), ...fetched.map((m) => String(m.id))]);
+    mb.knownIds = [...nextKnown].slice(-200);
     mb.lastSync = Date.now();
     mb.expired = false;
     if (isActive && view.activeMessageId && !list.some((m) => m.id === view.activeMessageId)) {
@@ -510,18 +689,12 @@ async function syncMailbox(mb, { manual = false, silent = false } = {}) {
   } catch (err) {
     if (err.code === 'EXPIRED') {
       mb.expired = true;
-      view.messages.set(mb.id, []);
-      saveState();
-      if (isActive) {
-        if (view.activeMessageId) {
-          view.activeMessageId = null;
-          view.activeMessage = null;
-          view.readerState = 'empty';
-          clearReader = true;
-          closeReaderMobile();
-        }
-        showToast('This address expired — create a new one');
+      if (!view.messages.has(mb.id)) {
+        const stored = await vaultGetAll(mb.id);
+        if (stored.length) view.messages.set(mb.id, stored.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)));
       }
+      saveState();
+      if (isActive) showToast('This address expired — old mail stays in your vault');
     } else {
       if (isActive) {
         view.lastError = err.message || 'Sync failed';
@@ -645,7 +818,33 @@ function linkHost(href) {
   }
 }
 
+function renderLabelFilters() {
+  if (!els.labelFilters) return;
+  els.labelFilters.replaceChildren();
+  const labels = ['All', ...new Set(['Temp', 'Gmail', 'EDU', 'Work', 'Teacher', ...state.mailboxes.map((mb) => mb.label || 'Temp')])];
+  if (!labels.includes(view.labelFilter)) view.labelFilter = 'All';
+  for (const label of labels) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'label-filter' + (view.labelFilter === label ? ' active' : '');
+    btn.textContent = label;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', view.labelFilter === label ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      view.labelFilter = label;
+      const visible = filteredMailboxes();
+      if (visible.length && !visible.some((mb) => mb.id === state.activeId)) {
+        selectMailbox(visible[0].id);
+      } else {
+        renderSidebar();
+      }
+    });
+    els.labelFilters.append(btn);
+  }
+}
+
 function renderSidebar() {
+  renderLabelFilters();
   els.mailboxList.replaceChildren();
   if (!state.mailboxes.length) {
     const empty = document.createElement('div');
@@ -655,7 +854,16 @@ function renderSidebar() {
     updateTitle();
     return;
   }
-  for (const mb of state.mailboxes) {
+  const visible = filteredMailboxes();
+  if (!visible.length) {
+    const empty = document.createElement('div');
+    empty.className = 'list-empty';
+    empty.innerHTML = `<b>No ${escapeHtml(view.labelFilter)} addresses</b><span>Create one with the New button.</span>`;
+    els.mailboxList.append(empty);
+    updateTitle();
+    return;
+  }
+  for (const mb of visible) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'mailbox-item' + (mb.id === state.activeId ? ' active' : '');
@@ -676,7 +884,7 @@ function renderSidebar() {
     const prov = document.createElement('span');
     prov.className = 'mb-provider';
     prov.textContent = providerLabel(mb.provider);
-    meta.append(prov);
+    meta.append(prov, makeLabelChip(mb.label));
     if (mb.expired) {
       const exp = document.createElement('span');
       exp.className = 'mb-expired';
@@ -707,7 +915,7 @@ function renderAddressCard() {
   const chip = document.createElement('span');
   chip.className = 'provider-chip';
   chip.textContent = providerLabel(mb.provider);
-  els.activeMeta.append(chip);
+  els.activeMeta.append(chip, makeLabelChip(mb.label));
   const info = document.createElement('span');
   info.textContent = `${providerRetention(mb.provider)} · address ${new Date(mb.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
   els.activeMeta.append(info);
@@ -1132,12 +1340,36 @@ async function openMessage(id) {
   els.reader.classList.add('open');
   renderSidebar();
   renderList();
+  if (item.bodyHtml) {
+    view.activeMessage = {
+      id: item.id,
+      from: item.from,
+      to: item.to || mb.email,
+      subject: item.subject,
+      timestamp: item.timestamp,
+      contentType: item.contentType || 'text/html',
+      bodyHtml: item.bodyHtml,
+      hasAttachments: Boolean(item.hasAttachments),
+    };
+    view.readerState = 'ready';
+    renderReader();
+    return;
+  }
   renderReader();
   try {
     const full = await fetchMessage(mb, id);
     if (view.activeMessageId !== id) return;
     view.activeMessage = full;
     view.readerState = 'ready';
+    await vaultPutMessage(mb.id, full);
+    const updated = messagesFor(mb).map((m) => (m.id === id ? {
+      ...m,
+      bodyHtml: full.bodyHtml,
+      to: full.to,
+      contentType: full.contentType,
+      stored: true,
+    } : m));
+    view.messages.set(mb.id, updated);
     renderReader();
   } catch (err) {
     if (view.activeMessageId !== id) return;
@@ -1156,16 +1388,19 @@ async function openMessage(id) {
 async function removeMessage(mb, id) {
   const item = messagesFor(mb).find((m) => m.id === id);
   if (!item) return;
-  if (mb.provider === 'guerrilla') {
+  if (mb.provider === 'guerrilla' && !item.archived) {
     try {
       await deleteGuerrillaMessage(mb, id);
     } catch (err) {
-      showToast(err.message || 'Could not delete message');
-      return;
+      if (!mb.expired) {
+        showToast(err.message || 'Could not delete message');
+        return;
+      }
     }
-  } else {
+  } else if (mb.provider === 'maildrop') {
     if (!mb.hiddenIds.includes(id)) mb.hiddenIds.push(id);
   }
+  await vaultDeleteMessage(mb.id, id);
   const list = messagesFor(mb).filter((m) => m.id !== id);
   view.messages.set(mb.id, list);
   if (view.activeMessageId === id) {
@@ -1208,11 +1443,16 @@ function showToast(text) {
   view.toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2800);
 }
 
-function openNewDialog() {
+function openNewDialog(opts = {}) {
   els.formError.classList.add('hidden');
   els.formError.textContent = '';
-  els.nameInput.value = '';
+  els.nameInput.value = opts.name || '';
   els.nameInput.placeholder = `e.g. ${randomLocalName('kls')}`;
+  if (opts.provider) {
+    const radio = els.newForm.querySelector(`input[name="provider"][value="${opts.provider}"]`);
+    if (radio) radio.checked = true;
+  }
+  if (els.labelSelect) els.labelSelect.value = opts.label || 'Temp';
   updateProviderUI();
   if (typeof els.newDialog.showModal === 'function') els.newDialog.showModal();
   else els.newDialog.setAttribute('open', '');
@@ -1268,6 +1508,7 @@ async function handleCreateSubmit(event) {
     const mailbox = provider === 'maildrop'
       ? await createMaildropMailbox(rawName || null)
       : await createGuerrillaMailbox(rawName || null);
+    mailbox.label = (els.labelSelect && els.labelSelect.value) || 'Temp';
     state.mailboxes.unshift(mailbox);
     state.activeId = mailbox.id;
     view.messages.delete(mailbox.id);
@@ -1275,6 +1516,7 @@ async function handleCreateSubmit(event) {
     view.activeMessage = null;
     view.readerState = 'empty';
     view.search = '';
+    view.labelFilter = 'All';
     els.searchInput.value = '';
     saveState();
     closeNewDialog();
@@ -1289,11 +1531,46 @@ async function handleCreateSubmit(event) {
   }
 }
 
+function openForwardDialog() {
+  const active = activeMailbox();
+  const maildrop = active && active.provider === 'maildrop'
+    ? active
+    : state.mailboxes.find((mb) => mb.provider === 'maildrop');
+  if (maildrop) {
+    els.forwardAddress.textContent = maildrop.email;
+    els.forwardAddressBox.classList.remove('hidden');
+    els.forwardCreateBtn.textContent = 'Copy this address';
+    els.forwardCreateBtn.dataset.mode = 'copy';
+  } else {
+    els.forwardAddress.textContent = '';
+    els.forwardAddressBox.classList.add('hidden');
+    els.forwardCreateBtn.textContent = 'Create Maildrop address';
+    els.forwardCreateBtn.dataset.mode = 'create';
+  }
+  if (typeof els.forwardDialog.showModal === 'function') els.forwardDialog.showModal();
+  else els.forwardDialog.setAttribute('open', '');
+}
+
+function closeForwardDialog() {
+  if (typeof els.forwardDialog.close === 'function') els.forwardDialog.close();
+  else els.forwardDialog.removeAttribute('open');
+}
+
+function handleForwardCreate() {
+  if (els.forwardCreateBtn.dataset.mode === 'copy') {
+    copyText(els.forwardAddress.textContent, 'Forwarding address copied');
+    return;
+  }
+  closeForwardDialog();
+  openNewDialog({ provider: 'maildrop', label: 'Temp', name: randomLocalName('kls') });
+}
+
 async function removeActiveMailbox() {
   const mb = activeMailbox();
   if (!mb) return;
   const ok = window.confirm(`Remove ${mb.email} from this device?`);
   if (!ok) return;
+  await vaultClearMailbox(mb.id);
   state.mailboxes = state.mailboxes.filter((m) => m.id !== mb.id);
   view.messages.delete(mb.id);
   state.activeId = state.mailboxes[0]?.id || null;
@@ -1373,8 +1650,18 @@ function bindEvents() {
     applyTheme();
     saveState();
   });
-  els.newAddressBtn.addEventListener('click', openNewDialog);
-  els.emptyNewBtn.addEventListener('click', openNewDialog);
+  els.newAddressBtn.addEventListener('click', () => openNewDialog());
+  els.emptyNewBtn.addEventListener('click', () => openNewDialog());
+  els.emptyForwardBtn.addEventListener('click', openForwardDialog);
+  els.forwardBtn.addEventListener('click', openForwardDialog);
+  els.forwardBtnCard.addEventListener('click', openForwardDialog);
+  els.forwardCloseBtn.addEventListener('click', closeForwardDialog);
+  els.forwardDoneBtn.addEventListener('click', closeForwardDialog);
+  els.forwardCreateBtn.addEventListener('click', handleForwardCreate);
+  els.forwardCopyBtn.addEventListener('click', () => copyText(els.forwardAddress.textContent, 'Forwarding address copied'));
+  els.forwardDialog.addEventListener('click', (e) => {
+    if (e.target === els.forwardDialog) closeForwardDialog();
+  });
   els.modalCloseBtn.addEventListener('click', closeNewDialog);
   els.cancelBtn.addEventListener('click', closeNewDialog);
   els.newDialog.addEventListener('click', (e) => {
@@ -1473,6 +1760,15 @@ function init() {
   setStatus(navigator.onLine === false ? 'offline' : 'live', navigator.onLine === false ? 'Offline' : 'Live');
   startPolling();
   const mb = activeMailbox();
+  if (state.mailboxes.length) {
+    Promise.allSettled(state.mailboxes.map((m) => hydrateVault(m))).then(() => {
+      if (state.activeId) {
+        renderSidebar();
+        renderAddressCard();
+        renderList();
+      }
+    });
+  }
   if (mb && !mb.expired) syncActive();
   if (state.mailboxes.length > 1) setTimeout(() => syncInactive(), 1500);
   if (new URLSearchParams(location.search).has('new')) {
