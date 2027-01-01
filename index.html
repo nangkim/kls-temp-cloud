@@ -16,12 +16,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="KLS Temp Cloud">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self'; connect-src 'self' https://api.guerrillamail.com https://api.maildrop.cc https://www.mailtempo.com https://mailtempo.com https://tempsmsbox.com; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self'; connect-src 'self' https://api.guerrillamail.com https://api.maildrop.cc https://www.mailtempo.com https://mailtempo.com https://mail123.click https://tsukaisutemail.com https://emailbin.net https://api.nenzmail.com https://tempsmsbox.com; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>KLS Temp Cloud — Free 24/7 Temp Mail</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20270102-7">
+  <link rel="stylesheet" href="./styles.css?v=20270102-8">
   <link rel="preload" href="./fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -77,7 +77,7 @@
       <div id="mailbox-list" class="mailbox-list" role="list"></div>
       <div class="side-note">
         <div class="note-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Free cloud edition</div>
-        <p>Hosted on GitHub Pages, always online — no PC required. Mail is delivered by Guerrilla Mail (kept about 1 hour), Maildrop (up to 24 hours) or MailTempo (up to 60 days, works on strict sites).</p>
+        <p>Hosted on GitHub Pages, always online — no PC required. Mail is delivered by MailTempo, Mail123 (15 domains), Tsukaisute, Emailbin, NenzMail, Guerrilla Mail or Maildrop — switch provider/domain if a strict site rejects one.</p>
         <button id="bulk-btn" class="btn ghost sm forward-btn" type="button">Bulk MailTempo (10,000)</button>
         <button id="forward-btn" class="btn ghost sm forward-btn" type="button">Connect Gmail / EDU / Work</button>
       </div>
@@ -188,15 +188,47 @@
           <span class="provider-badge t">T</span>
           <span class="provider-info">
             <b>MailTempo <span class="rec">Strict sites</span></b>
-            <span>mailtempo.com · passes doremi.ai and other strict signups · mail kept 60 days · public inbox · delivery up to ~75s</span>
+            <span>mailtempo.com · doremi.ai-ready · 60 days · public inbox · up to ~75s</span>
+          </span>
+        </label>
+        <label class="provider-card" data-provider="mail123">
+          <input type="radio" name="provider" value="mail123">
+          <span class="provider-badge n">123</span>
+          <span class="provider-info">
+            <b>Mail123 <span class="beta">15 domains</span></b>
+            <span>choose a domain · 7 days · random address · public inbox</span>
+          </span>
+        </label>
+        <label class="provider-card" data-provider="tsukai">
+          <input type="radio" name="provider" value="tsukai">
+          <span class="provider-badge k">つ</span>
+          <span class="provider-info">
+            <b>Tsukaisute <span class="beta">Random</span></b>
+            <span>postmarkbox.uk · 24 hours · random address · public inbox</span>
+          </span>
+        </label>
+        <label class="provider-card" data-provider="emailbin">
+          <input type="radio" name="provider" value="emailbin">
+          <span class="provider-badge e">E</span>
+          <span class="provider-info">
+            <b>Emailbin <span class="beta">Custom name</span></b>
+            <span>emailbin.net · ephemeral public inbox · 1–2 min delivery</span>
+          </span>
+        </label>
+        <label class="provider-card" data-provider="nenz">
+          <input type="radio" name="provider" value="nenz">
+          <span class="provider-badge z">Z</span>
+          <span class="provider-info">
+            <b>NenzMail <span class="beta">1 hour</span></b>
+            <span>random domain (zlkcyber.xyz, nenzmail.xyz…) · public inbox</span>
           </span>
         </label>
         <label class="provider-card" data-provider="guerrilla">
           <input type="radio" name="provider" value="guerrilla">
           <span class="provider-badge g">G</span>
           <span class="provider-info">
-            <b>Guerrilla Mail <span class="beta">Private session</span></b>
-            <span>Private session token · rotating domains · mail kept about 1 hour</span>
+            <b>Guerrilla Mail <span class="beta">Private</span></b>
+            <span>private session token · rotating domains · ~1 hour</span>
           </span>
         </label>
         <label class="provider-card" data-provider="maildrop">
@@ -204,11 +236,17 @@
           <span class="provider-badge m">M</span>
           <span class="provider-info">
             <b>Maildrop <span class="beta">Public inbox</span></b>
-            <span>maildrop.cc · mail kept up to 24 hours · anyone who knows the name can read it</span>
+            <span>maildrop.cc · 24 hours · public inbox</span>
           </span>
         </label>
       </div>
       <button type="button" id="bulk-link-btn" class="btn ghost sm bulk-link">Bulk generate 10,000 MailTempo addresses</button>
+
+      <div id="domain-select-field" class="field hidden">
+        <label for="domain-select">Mail123 domain</label>
+        <select id="domain-select" class="select-input"></select>
+        <p class="hint">Pick a domain. Some strict sites reject some domains — try another one if needed.</p>
+      </div>
 
       <div class="field">
         <label for="label-select">Purpose / category</label>
@@ -405,6 +443,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script type="module" src="./app.js?v=20270102-7"></script>
+  <script type="module" src="./app.js?v=20270102-8"></script>
 </body>
 </html>

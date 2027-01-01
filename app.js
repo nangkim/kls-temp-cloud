@@ -4,6 +4,11 @@ const GUERRILLA_API = 'https://api.guerrillamail.com/ajax.php';
 const MAILDROP_API = 'https://api.maildrop.cc/graphql';
 const MAILTEMPO_API = 'https://www.mailtempo.com/api/v1';
 const MAILTEMPO_DOMAIN = 'mailtempo.com';
+const MAIL123_API = 'https://mail123.click/api/v1';
+const MAIL123_FALLBACK_DOMAINS = ['mail123.fr', 'mail456.fr', 'mail789.fr', 'mail1mail.com', 'mail123.click', 'mail123.com.br', 'mail123.beer', 'mail123box.tech', 'mail123.pro', 'mail123.site', 'mail123.online', 'mail123.tech', 'mail123.website', 'mail123.space', 'mail123.store'];
+const TSUKAI_API = 'https://tsukaisutemail.com/api/v1';
+const EMAILBIN_API = 'https://emailbin.net';
+const NENZ_API = 'https://api.nenzmail.com/api';
 const POLL_MS = 8000;
 
 const $ = (sel) => document.querySelector(sel);
@@ -63,6 +68,8 @@ const els = {
   nameInput: $('#name-input'),
   labelSelect: $('#label-select'),
   domainHint: $('#domain-hint'),
+  domainSelectField: $('#domain-select-field'),
+  domainSelect: $('#domain-select'),
   nameHint: $('#name-hint'),
   randomNameBtn: $('#random-name-btn'),
   formError: $('#form-error'),
@@ -137,6 +144,7 @@ const view = {
   bulk: {
     addresses: [],
   },
+  rateLimits: new Map(),
   sms: {
     countries: null,
     numbers: [],
@@ -165,7 +173,7 @@ function loadState() {
     if (!parsed || !Array.isArray(parsed.mailboxes)) return fallback;
     const mailboxes = parsed.mailboxes.filter((m) => m && m.id && m.email && m.provider).map((m) => ({
       id: String(m.id),
-      provider: ['guerrilla', 'maildrop', 'mailtempo'].includes(m.provider) ? m.provider : 'guerrilla',
+      provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz'].includes(m.provider) ? m.provider : 'guerrilla',
       email: String(m.email),
       token: m.token ? String(m.token) : null,
       name: String(m.name || m.email.split('@')[0]),
@@ -366,13 +374,32 @@ async function hydrateVault(mb) {
 function providerLabel(provider) {
   if (provider === 'maildrop') return 'Maildrop';
   if (provider === 'mailtempo') return 'MailTempo';
+  if (provider === 'mail123') return 'Mail123';
+  if (provider === 'tsukai') return 'Tsukaisute';
+  if (provider === 'emailbin') return 'Emailbin';
+  if (provider === 'nenz') return 'NenzMail';
   return 'Guerrilla Mail';
 }
 
 function providerRetention(provider) {
   if (provider === 'maildrop') return 'mail kept up to 24 hours';
   if (provider === 'mailtempo') return 'mail kept up to 60 days';
+  if (provider === 'mail123') return 'mail kept up to 7 days';
+  if (provider === 'tsukai') return 'mail kept up to 24 hours';
+  if (provider === 'emailbin') return 'ephemeral inbox (pruned often)';
+  if (provider === 'nenz') return 'mail kept about 1 hour';
   return 'mail kept about 1 hour';
+}
+
+function providerRandomOnly(provider) {
+  return ['mail123', 'tsukai', 'nenz'].includes(provider);
+}
+
+function providerWaitText(provider) {
+  if (provider === 'mailtempo') return 'MailTempo checks for new mail once a minute, so delivery can take up to about 75 seconds.';
+  if (provider === 'mail123') return 'Mail123 delivers quickly; if a strict site rejects one domain, try another domain or provider.';
+  if (provider === 'emailbin') return 'Emailbin mail can take 1–2 minutes to arrive.';
+  return 'Use this address on any website. New messages appear automatically within a few seconds.';
 }
 
 function randomLocalName(prefix = 'kls') {
@@ -406,6 +433,10 @@ function normalizeName(raw) {
 function validateName(name, provider) {
   if (!name) return null;
   if (name.length < 3 || name.length > 30) return 'Name must be 3–30 characters.';
+  if (provider === 'emailbin') {
+    if (!/^[a-z0-9]{3,30}$/.test(name)) return 'Emailbin names can only use lowercase letters and numbers (3–30 characters).';
+    return null;
+  }
   if (provider === 'mailtempo') {
     const re = /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/;
     if (!re.test(name) || name.includes('..')) {
@@ -680,7 +711,10 @@ async function mailtempoApi(path, { method = 'GET' } = {}) {
   }
   if (res.status === 429) {
     const retry = Number(res.headers.get('Retry-After')) || 15;
-    throw new Error(`MailTempo is busy — try again in ${retry} seconds.`);
+    const err = new Error(`MailTempo is busy — try again in ${retry} seconds.`);
+    err.code = 'RATE_LIMIT';
+    err.retryAfter = retry;
+    throw err;
   }
   if (!res.ok) {
     let detail = '';
@@ -771,17 +805,364 @@ async function fetchMailtempoMessage(mb, id) {
   };
 }
 
+async function apiJson(url, { method = 'GET', headers = {}, body, label = 'Provider' } = {}) {
+  let res;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    res = await fetch(url, { method, headers, body, cache: 'no-store', signal: controller.signal });
+  } catch {
+    throw new Error(`Could not reach ${label}. Check your connection and try again.`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 429) {
+    const retry = Number(res.headers.get('Retry-After')) || 15;
+    const err = new Error(`${label} is busy — try again in ${retry} seconds.`);
+    err.code = 'RATE_LIMIT';
+    err.retryAfter = retry;
+    throw err;
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch { /* non-JSON error body */ }
+  if (!res.ok) {
+    let detail = '';
+    if (data) {
+      if (typeof data.error === 'string') detail = data.error;
+      else if (data.error && typeof data.error === 'object') detail = data.error.message || data.error.code || '';
+      else if (data.message) detail = String(data.message);
+    }
+    throw new Error(detail ? `${label}: ${detail}` : `${label} returned HTTP ${res.status}.`);
+  }
+  if (data === null) throw new Error(`${label} returned an unexpected response.`);
+  if (data && data.success === false) {
+    const detail = typeof data.error === 'string' ? data.error : (data.error && data.error.message) || data.message || '';
+    throw new Error(detail ? `${label}: ${detail}` : `${label} request failed.`);
+  }
+  return data;
+}
+
+let mail123DomainsPromise = null;
+
+function loadMail123Domains() {
+  if (!mail123DomainsPromise) {
+    mail123DomainsPromise = apiJson(`${MAIL123_API}/domains`, { label: 'Mail123' })
+      .then((data) => {
+        const domains = Array.isArray(data?.domains) ? data.domains.map(String).filter(Boolean) : [];
+        if (!domains.length) throw new Error('No Mail123 domains');
+        return { domains, primary: domains.includes(data.primary) ? data.primary : domains[0] };
+      })
+      .catch(() => ({ domains: MAIL123_FALLBACK_DOMAINS, primary: 'mail123.fr' }));
+  }
+  return mail123DomainsPromise;
+}
+
+async function createMail123Mailbox(domain) {
+  const chosen = domain || 'mail123.fr';
+  const data = await apiJson(`${MAIL123_API}/mailbox/new?domain=${encodeURIComponent(chosen)}`, { label: 'Mail123' });
+  if (!data || !data.address) throw new Error('Mail123 did not return an address.');
+  const email = String(data.address);
+  return {
+    id: uid(),
+    provider: 'mail123',
+    email,
+    token: null,
+    name: email.split('@')[0],
+    createdAt: Date.now(),
+    lastSync: 0,
+    expired: false,
+    readIds: [],
+    hiddenIds: [],
+  };
+}
+
+function mail123Id(m) {
+  return String(m?.id ?? m?.message_id ?? m?.uid ?? m?.token ?? m?.shortlink ?? '');
+}
+
+function senderText(value) {
+  if (!value) return '(unknown sender)';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object') {
+    const name = value.name || value.display_name || '';
+    const addr = value.address || value.email || '';
+    if (name && addr) return `${name} <${addr}>`;
+    return String(addr || name || '(unknown sender)');
+  }
+  return String(value);
+}
+
+function mail123From(m) {
+  return senderText(m?.from || m?.sender || m?.from_address || m?.from_email);
+}
+
+async function fetchMail123Messages(mb) {
+  const data = await apiJson(`${MAIL123_API}/mailbox/${encodeURIComponent(mb.email)}/messages`, { label: 'Mail123' });
+  const inbox = Array.isArray(data?.messages) ? data.messages : [];
+  const hidden = new Set(mb.hiddenIds || []);
+  return inbox
+    .filter((m) => mail123Id(m) && !hidden.has(mail123Id(m)))
+    .map((m) => ({
+      id: mail123Id(m),
+      from: mail123From(m),
+      subject: String(m.subject || '(no subject)'),
+      excerpt: String(m.preview || m.snippet || m.intro || m.body_preview || m.text || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+      timestamp: Date.parse(m.received_at || m.created_at || m.date || '') || Date.now(),
+      dateLabel: '',
+      read: Boolean(m.is_read || m.read),
+      hasAttachments: Boolean(m.has_attachments || (Array.isArray(m.attachments) && m.attachments.length)),
+      provider: 'mail123',
+      otp: m.otp_code ? String(m.otp_code) : (m.otp ? String(m.otp) : ''),
+    }))
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+async function fetchMail123Message(mb, id) {
+  const data = await apiJson(`${MAIL123_API}/mailbox/${encodeURIComponent(mb.email)}/messages/${encodeURIComponent(id)}`, { label: 'Mail123' });
+  const m = data?.message || data?.email || data;
+  if (!m || (!m.subject && !m.html && !m.html_body && !m.body && !m.text && !m.text_body)) {
+    throw new Error('Message could not be loaded. It may have expired.');
+  }
+  const html = String(m.html_body || m.body_html || m.html || '');
+  const text = String(m.text_body || m.body_text || m.text || (typeof m.body === 'string' ? m.body : ''));
+  const bodyHtml = html.trim() ? html : `<pre>${escapeHtml(text)}</pre>`;
+  return {
+    id: String(m.id || id),
+    from: mail123From(m),
+    to: String(m.to || m.to_address || m.recipient || mb.email),
+    subject: String(m.subject || '(no subject)'),
+    timestamp: Date.parse(m.received_at || m.created_at || m.date || '') || Date.now(),
+    contentType: html.trim() ? 'text/html' : 'text',
+    bodyHtml,
+    bodyText: String(text || htmlToText(bodyHtml)).slice(0, 20000),
+    hasAttachments: Boolean(m.has_attachments || (Array.isArray(m.attachments) && m.attachments.length)),
+    rawMime: null,
+    otp: m.otp_code ? String(m.otp_code) : '',
+  };
+}
+
+async function createTsukaiMailbox() {
+  const data = await apiJson(`${TSUKAI_API}/address`, { method: 'POST', label: 'Tsukaisute' });
+  if (!data || !data.address) throw new Error('Tsukaisute did not return an address.');
+  const email = String(data.address);
+  return {
+    id: uid(),
+    provider: 'tsukai',
+    email,
+    token: null,
+    name: email.split('@')[0],
+    createdAt: Date.now(),
+    lastSync: 0,
+    expired: false,
+    readIds: [],
+    hiddenIds: [],
+  };
+}
+
+async function fetchTsukaiMessages(mb) {
+  const data = await apiJson(`${TSUKAI_API}/inbox/${encodeURIComponent(mb.email)}`, { label: 'Tsukaisute' });
+  const inbox = Array.isArray(data?.messages) ? data.messages : [];
+  const hidden = new Set(mb.hiddenIds || []);
+  return inbox
+    .filter((m) => m && m.id && !hidden.has(String(m.id)))
+    .map((m) => ({
+      id: String(m.id),
+      from: String(m.from_address || m.from || '(unknown sender)'),
+      subject: String(m.subject || '(no subject)'),
+      excerpt: String(m.snippet || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+      timestamp: Date.parse(m.received_at || m.date || '') || Date.now(),
+      dateLabel: '',
+      read: false,
+      hasAttachments: Boolean(m.has_attachments),
+      provider: 'tsukai',
+      otp: m.verification_code ? String(m.verification_code) : '',
+    }))
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+async function fetchTsukaiMessage(mb, id) {
+  const data = await apiJson(`${TSUKAI_API}/message/${encodeURIComponent(id)}`, { label: 'Tsukaisute' });
+  const m = data?.message || data;
+  if (!m || (!m.subject && !m.html_body && !m.text_body && !m.html && !m.text)) {
+    throw new Error('Message could not be loaded. It may have expired.');
+  }
+  const html = String(m.html_body || m.html || '');
+  const text = String(m.text_body || m.text || '');
+  const bodyHtml = html.trim() ? html : `<pre>${escapeHtml(text)}</pre>`;
+  return {
+    id: String(m.id || id),
+    from: String(m.from_address || m.from || '(unknown sender)'),
+    to: String(m.to_address || mb.email),
+    subject: String(m.subject || '(no subject)'),
+    timestamp: Date.parse(m.received_at || m.date || '') || Date.now(),
+    contentType: html.trim() ? 'text/html' : 'text',
+    bodyHtml,
+    bodyText: String(text || htmlToText(bodyHtml)).slice(0, 20000),
+    hasAttachments: Boolean(m.has_attachments),
+    rawMime: null,
+    otp: m.verification_code ? String(m.verification_code) : '',
+  };
+}
+
+async function createEmailbinMailbox(name) {
+  const local = name || randomLocalName('kls');
+  const email = `${local}@emailbin.net`;
+  const data = await apiJson(`${EMAILBIN_API}/r/${encodeURIComponent(local)}`, { label: 'Emailbin' });
+  if (data && !Array.isArray(data) && data.banned) throw new Error('That Emailbin inbox name is blocked — choose another name.');
+  return {
+    id: uid(),
+    provider: 'emailbin',
+    email,
+    token: null,
+    name: local,
+    createdAt: Date.now(),
+    lastSync: 0,
+    expired: false,
+    readIds: [],
+    hiddenIds: [],
+  };
+}
+
+function emailbinId(m) {
+  return String(m?.shortlink ?? m?.id ?? m?.message_id ?? '');
+}
+
+async function fetchEmailbinMessages(mb) {
+  const local = String(mb.email || '').split('@')[0];
+  const data = await apiJson(`${EMAILBIN_API}/r/${encodeURIComponent(local)}`, { label: 'Emailbin' });
+  if (data && !Array.isArray(data) && data.banned) throw new Error('This Emailbin inbox is blocked. Create a new address.');
+  const inbox = Array.isArray(data) ? data : [];
+  const hidden = new Set(mb.hiddenIds || []);
+  return inbox
+    .filter((m) => emailbinId(m) && !hidden.has(emailbinId(m)))
+    .map((m) => {
+      const plain = m.body?.text_plain || m.text_plain || m.snippet || '';
+      return {
+        id: emailbinId(m),
+        from: senderText(m.sender || m.from || m.sender_email),
+        subject: String(m.subject || '(no subject)'),
+        excerpt: String(plain).replace(/\s+/g, ' ').trim().slice(0, 240),
+        timestamp: Date.parse(m.date || m.received_at || m.created_at || '') || Date.now(),
+        dateLabel: '',
+        read: false,
+        hasAttachments: Boolean((Array.isArray(m.attachments) && m.attachments.length) || (Array.isArray(m.image_attachments) && m.image_attachments.length)),
+        provider: 'emailbin',
+        otp: m.otp ? String(m.otp) : '',
+      };
+    })
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+async function fetchEmailbinMessage(mb, id) {
+  const data = await apiJson(`${EMAILBIN_API}/s/${encodeURIComponent(id)}`, { label: 'Emailbin' });
+  const m = data?.message || data;
+  if (!m || m.banned || (!m.subject && !m.body && !m.text_plain && !m.text_html)) {
+    throw new Error('Message could not be loaded. It may have been pruned.');
+  }
+  const body = m.body || {};
+  const html = String(body.text_html || m.text_html || m.html || '');
+  const text = String(body.text_plain || m.text_plain || m.text || '');
+  const bodyHtml = html.trim() ? html : `<pre>${escapeHtml(text)}</pre>`;
+  return {
+    id: String(m.shortlink || m.id || id),
+    from: senderText(m.sender || m.from),
+    to: String(m.recipient || m.to || mb.email),
+    subject: String(m.subject || '(no subject)'),
+    timestamp: Date.parse(m.date || m.received_at || m.created_at || '') || Date.now(),
+    contentType: html.trim() ? 'text/html' : 'text',
+    bodyHtml,
+    bodyText: String(text || htmlToText(bodyHtml)).slice(0, 20000),
+    hasAttachments: Boolean((Array.isArray(m.attachments) && m.attachments.length) || (Array.isArray(m.image_attachments) && m.image_attachments.length)),
+    rawMime: null,
+    otp: m.otp ? String(m.otp) : '',
+  };
+}
+
+async function createNenzMailbox() {
+  const data = await apiJson(`${NENZ_API}/inbox/create`, { method: 'POST', label: 'NenzMail' });
+  if (!data || !data.email) throw new Error('NenzMail did not return an address.');
+  const email = String(data.email);
+  return {
+    id: uid(),
+    provider: 'nenz',
+    email,
+    token: null,
+    name: email.split('@')[0],
+    createdAt: Date.now(),
+    lastSync: 0,
+    expired: false,
+    readIds: [],
+    hiddenIds: [],
+  };
+}
+
+async function fetchNenzMessages(mb) {
+  const data = await apiJson(`${NENZ_API}/inbox/${encodeURIComponent(mb.email)}/emails`, { label: 'NenzMail' });
+  const inbox = Array.isArray(data?.emails) ? data.emails : (Array.isArray(data) ? data : []);
+  const hidden = new Set(mb.hiddenIds || []);
+  return inbox
+    .filter((m) => m && m.id && !hidden.has(String(m.id)))
+    .map((m) => ({
+      id: String(m.id),
+      from: senderText(m.from || m.sender || m.from_address),
+      subject: String(m.subject || '(no subject)'),
+      excerpt: String(m.snippet || m.preview || m.intro || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+      timestamp: Date.parse(m.date || m.received_at || m.created_at || '') || Date.now(),
+      dateLabel: '',
+      read: false,
+      hasAttachments: Boolean(m.hasAttachments || m.has_attachments),
+      provider: 'nenz',
+      otp: m.otp || m.code ? String(m.otp || m.code) : '',
+    }))
+    .sort((a, b) => b.timestamp - a.timestamp);
+}
+
+async function fetchNenzMessage(mb, id) {
+  const data = await apiJson(`${NENZ_API}/email/${encodeURIComponent(id)}`, { label: 'NenzMail' });
+  const m = data?.email || data?.message || data;
+  if (!m || (!m.subject && !m.text && !m.html)) {
+    throw new Error('Message could not be loaded. It may have expired.');
+  }
+  const html = String(m.html || m.html_body || m.body_html || '');
+  const text = String(m.text || m.text_body || m.body_text || m.body || '');
+  const bodyHtml = html.trim() ? html : `<pre>${escapeHtml(text)}</pre>`;
+  return {
+    id: String(m.id || id),
+    from: senderText(m.from || m.sender),
+    to: String(m.to || mb.email),
+    subject: String(m.subject || '(no subject)'),
+    timestamp: Date.parse(m.date || m.received_at || m.created_at || '') || Date.now(),
+    contentType: html.trim() ? 'text/html' : 'text',
+    bodyHtml,
+    bodyText: String(text || htmlToText(bodyHtml)).slice(0, 20000),
+    hasAttachments: Boolean(m.hasAttachments || m.has_attachments),
+    rawMime: null,
+    otp: m.otp || m.code ? String(m.otp || m.code) : '',
+  };
+}
+
 /* ---------------- sync ---------------- */
 
 async function fetchMessages(mb) {
   if (mb.provider === 'maildrop') return fetchMaildropMessages(mb);
   if (mb.provider === 'mailtempo') return fetchMailtempoMessages(mb);
+  if (mb.provider === 'mail123') return fetchMail123Messages(mb);
+  if (mb.provider === 'tsukai') return fetchTsukaiMessages(mb);
+  if (mb.provider === 'emailbin') return fetchEmailbinMessages(mb);
+  if (mb.provider === 'nenz') return fetchNenzMessages(mb);
   return fetchGuerrillaMessages(mb);
 }
 
 async function fetchMessage(mb, id) {
   if (mb.provider === 'maildrop') return fetchMaildropMessage(mb, id);
   if (mb.provider === 'mailtempo') return fetchMailtempoMessage(mb, id);
+  if (mb.provider === 'mail123') return fetchMail123Message(mb, id);
+  if (mb.provider === 'tsukai') return fetchTsukaiMessage(mb, id);
+  if (mb.provider === 'emailbin') return fetchEmailbinMessage(mb, id);
+  if (mb.provider === 'nenz') return fetchNenzMessage(mb, id);
   return fetchGuerrillaMessage(mb, id);
 }
 
@@ -879,7 +1260,14 @@ async function syncMailbox(mb, { manual = false, silent = false } = {}) {
     if (newOnes.length && !silent) notifyNewMail(mb, newOnes);
     if (isActive && manual) showToast('Inbox refreshed');
   } catch (err) {
-    if (err.code === 'EXPIRED') {
+    if (err.code === 'RATE_LIMIT') {
+      const retry = Number(err.retryAfter) || 15;
+      view.rateLimits.set(mb.id, Date.now() + retry * 1000);
+      if (isActive) {
+        view.lastError = err.message || 'Rate limited';
+        if (!silent) showToast(view.lastError);
+      }
+    } else if (err.code === 'EXPIRED') {
       mb.expired = true;
       if (!view.messages.has(mb.id)) {
         const stored = await vaultGetAll(mb.id);
@@ -919,9 +1307,20 @@ function syncActive(opts = {}) {
   return syncMailbox(mb, opts);
 }
 
+function isRateLimited(mb) {
+  const until = view.rateLimits.get(mb.id) || 0;
+  if (!until) return false;
+  if (until <= Date.now()) {
+    view.rateLimits.delete(mb.id);
+    return false;
+  }
+  return true;
+}
+
 async function syncInactive() {
   const jobs = state.mailboxes
-    .filter((mb) => mb.id !== state.activeId && !mb.expired && !view.syncingIds.has(mb.id))
+    .filter((mb) => mb.id !== state.activeId && !mb.expired && !view.syncingIds.has(mb.id) && !isRateLimited(mb))
+    .filter((mb) => mb.provider !== 'mail123')
     .map((mb) => syncMailbox(mb, { silent: true }));
   await Promise.allSettled(jobs);
 }
@@ -930,9 +1329,11 @@ function startPolling() {
   if (view.pollTimer) clearInterval(view.pollTimer);
   view.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    if (!activeMailbox()) return;
-    if (!view.syncing) syncActive();
+    const mb = activeMailbox();
+    if (!mb) return;
     view.pollTick += 1;
+    const slowProvider = mb.provider === 'mailtempo' || mb.provider === 'mail123';
+    if (!view.syncing && !isRateLimited(mb) && (!slowProvider || view.pollTick % 2 === 0)) syncActive();
     if (view.pollTick % 3 === 0) syncInactive();
   }, POLL_MS);
 }
@@ -1063,7 +1464,8 @@ function renderSidebar() {
     btn.title = mb.email;
 
     const avatar = document.createElement('span');
-    avatar.className = 'mb-avatar' + (mb.provider === 'maildrop' ? ' maildrop' : mb.provider === 'mailtempo' ? ' tempo' : '');
+    const avatarTone = { maildrop: ' maildrop', mailtempo: ' tempo', mail123: ' mail123', tsukai: ' tsukai', emailbin: ' emailbin', nenz: ' nenz' }[mb.provider] || '';
+    avatar.className = 'mb-avatar' + avatarTone;
     avatar.textContent = (mb.email[0] || '?').toUpperCase();
 
     const body = document.createElement('span');
@@ -1115,9 +1517,9 @@ function renderAddressCard() {
   els.expiredBanner.classList.toggle('hidden', !mb.expired);
   els.expiredText.textContent = mb.provider === 'maildrop'
     ? 'Maildrop may have purged this inbox. Create a fresh address to keep receiving mail.'
-    : mb.provider === 'mailtempo'
-      ? 'This MailTempo inbox could not be loaded. Create a fresh address to keep receiving mail.'
-      : 'The temporary mailbox session is no longer active (Guerrilla Mail keeps sessions for about 1 hour of inactivity). Create a fresh address to keep receiving mail.';
+    : mb.provider === 'guerrilla'
+      ? 'The temporary mailbox session is no longer active (Guerrilla Mail keeps sessions for about 1 hour of inactivity). Create a fresh address to keep receiving mail.'
+      : 'This inbox could not be loaded. Create a fresh address to keep receiving mail.';
 }
 
 function renderList() {
@@ -1143,10 +1545,8 @@ function renderList() {
     } else if (q) {
       empty.innerHTML = '<b>No matches</b><span>Try a different search term.</span>';
     } else if (all.length === 0) {
-      const waitText = mb.provider === 'mailtempo'
-        ? 'Use this address on any website. MailTempo checks for new mail once a minute, so delivery can take up to about 75 seconds.'
-        : 'Use this address on any website. New messages appear automatically within a few seconds.';
-      empty.innerHTML = `<b>Waiting for mail…</b><span>${waitText}</span>`;
+      const waitText = `Use this address on any website. ${providerWaitText(mb.provider)}`;
+      empty.innerHTML = `<b>Waiting for mail…</b><span>${escapeHtml(waitText)}</span>`;
     }
     els.messageList.append(empty);
     return;
@@ -1606,7 +2006,7 @@ async function removeMessage(mb, id) {
         return;
       }
     }
-  } else if (mb.provider === 'maildrop' || mb.provider === 'mailtempo') {
+  } else if (mb.provider !== 'guerrilla') {
     if (!mb.hiddenIds.includes(id)) mb.hiddenIds.push(id);
   }
   await vaultDeleteMessage(mb.id, id);
@@ -1697,7 +2097,10 @@ function openNewDialog(opts = {}) {
   updateProviderUI();
   if (typeof els.newDialog.showModal === 'function') els.newDialog.showModal();
   else els.newDialog.setAttribute('open', '');
-  setTimeout(() => els.nameInput.focus(), 50);
+  setTimeout(() => {
+    if (providerRandomOnly(selectedProvider())) els.createBtn.focus();
+    else els.nameInput.focus();
+  }, 50);
 }
 
 function closeNewDialog() {
@@ -1715,11 +2118,54 @@ function updateProviderUI() {
   for (const card of els.newForm.querySelectorAll('.provider-card')) {
     card.classList.toggle('selected', card.dataset.provider === provider);
   }
-  els.domainHint.textContent = provider === 'maildrop'
-    ? '@maildrop.cc'
-    : provider === 'mailtempo' ? '@mailtempo.com' : '@auto';
+  const randomOnly = providerRandomOnly(provider);
+  els.nameInput.disabled = randomOnly;
+  els.randomNameBtn.disabled = randomOnly;
+  if (randomOnly) els.nameInput.value = '';
+  els.nameInput.placeholder = randomOnly ? 'Auto-generated by provider' : `e.g. ${randomLocalName('kls')}`;
+  const showDomain = provider === 'mail123';
+  if (els.domainSelectField) els.domainSelectField.classList.toggle('hidden', !showDomain);
+  if (showDomain && els.domainSelect) {
+    if (!els.domainSelect.options.length) {
+      for (const d of MAIL123_FALLBACK_DOMAINS) {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = `@${d}`;
+        els.domainSelect.append(opt);
+      }
+      els.domainSelect.value = 'mail123.fr';
+    }
+    loadMail123Domains().then(({ domains, primary }) => {
+      if (selectedProvider() !== 'mail123') return;
+      const current = els.domainSelect.value;
+      els.domainSelect.replaceChildren();
+      for (const d of domains) {
+        const opt = document.createElement('option');
+        opt.value = d;
+        opt.textContent = `@${d}`;
+        els.domainSelect.append(opt);
+      }
+      els.domainSelect.value = domains.includes(current) ? current : primary;
+      els.domainHint.textContent = `@${els.domainSelect.value}`;
+    });
+  }
+  let domainHint = '@auto';
+  if (provider === 'maildrop') domainHint = '@maildrop.cc';
+  else if (provider === 'mailtempo') domainHint = '@mailtempo.com';
+  else if (provider === 'emailbin') domainHint = '@emailbin.net';
+  else if (provider === 'tsukai') domainHint = '@postmarkbox.uk';
+  else if (provider === 'mail123') domainHint = `@${(els.domainSelect && els.domainSelect.value) || 'mail123.fr'}`;
+  els.domainHint.textContent = domainHint;
   if (provider === 'mailtempo') {
     els.nameHint.textContent = 'Leave empty for a random name. Lowercase letters, numbers, dots, dashes or underscores, 3–30 characters. Public inbox; mail kept 60 days; delivery can take up to ~75 seconds. Works on strict sites like doremi.ai.';
+  } else if (provider === 'mail123') {
+    els.nameHint.textContent = 'Random address on the selected domain. Mail123 has 15 domains and keeps mail 7 days. If a strict site rejects one domain, choose another domain or provider.';
+  } else if (provider === 'tsukai') {
+    els.nameHint.textContent = 'Random address on postmarkbox.uk. Mail kept 24 hours; public inbox. Delivery is usually quick.';
+  } else if (provider === 'emailbin') {
+    els.nameHint.textContent = 'Custom or random name; lowercase letters and numbers only, 3–30 characters. Ephemeral public inbox; delivery can take 1–2 minutes.';
+  } else if (provider === 'nenz') {
+    els.nameHint.textContent = 'Random address on a NenzMail domain (zlkcyber.xyz, nenzmail.xyz and others). Mail kept about 1 hour; public inbox.';
   } else if (provider === 'maildrop') {
     els.nameHint.textContent = 'Maildrop inboxes are public: anyone who knows the name can read them. Use an unguessable name; mail is kept up to 24 hours.';
   } else {
@@ -1741,7 +2187,7 @@ async function handleCreateSubmit(event) {
   const provider = selectedProvider();
   const rawName = normalizeName(els.nameInput.value);
   els.formError.classList.add('hidden');
-  if (rawName) {
+  if (rawName && !providerRandomOnly(provider)) {
     const err = validateName(rawName, provider);
     if (err) {
       els.formError.textContent = err;
@@ -1752,11 +2198,14 @@ async function handleCreateSubmit(event) {
   }
   setCreating(true);
   try {
-    const mailbox = provider === 'maildrop'
-      ? await createMaildropMailbox(rawName || null)
-      : provider === 'mailtempo'
-        ? await createMailtempoMailbox(rawName || null)
-        : await createGuerrillaMailbox(rawName || null);
+    let mailbox;
+    if (provider === 'maildrop') mailbox = await createMaildropMailbox(rawName || null);
+    else if (provider === 'mailtempo') mailbox = await createMailtempoMailbox(rawName || null);
+    else if (provider === 'mail123') mailbox = await createMail123Mailbox(els.domainSelect ? els.domainSelect.value : 'mail123.fr');
+    else if (provider === 'tsukai') mailbox = await createTsukaiMailbox();
+    else if (provider === 'emailbin') mailbox = await createEmailbinMailbox(rawName || null);
+    else if (provider === 'nenz') mailbox = await createNenzMailbox();
+    else mailbox = await createGuerrillaMailbox(rawName || null);
     mailbox.label = (els.labelSelect && els.labelSelect.value) || 'Temp';
     state.mailboxes.unshift(mailbox);
     state.activeId = mailbox.id;
@@ -1855,7 +2304,7 @@ function normalizeBackupMailbox(raw) {
   if (!raw || !raw.email || !raw.provider) return null;
   return {
     id: String(raw.id || uid()),
-    provider: ['guerrilla', 'maildrop', 'mailtempo'].includes(raw.provider) ? raw.provider : 'guerrilla',
+    provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz'].includes(raw.provider) ? raw.provider : 'guerrilla',
     email: String(raw.email),
     token: raw.token ? String(raw.token) : null,
     name: String(raw.name || String(raw.email).split('@')[0]),
@@ -2580,6 +3029,11 @@ function bindEvents() {
   els.newForm.addEventListener('change', (e) => {
     if (e.target && e.target.name === 'provider') updateProviderUI();
   });
+  if (els.domainSelect) {
+    els.domainSelect.addEventListener('change', () => {
+      if (selectedProvider() === 'mail123') els.domainHint.textContent = `@${els.domainSelect.value}`;
+    });
+  }
   els.randomNameBtn.addEventListener('click', () => {
     els.nameInput.value = randomLocalName(selectedProvider() === 'maildrop' ? 'kls' : 'kls');
     els.nameInput.focus();

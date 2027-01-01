@@ -7,8 +7,12 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 ## Features
 
 - Create random or custom-name temp addresses
-- Three providers:
+- Seven providers with many domains for strict sites:
   - **MailTempo** (public inbox on `mailtempo.com`, mail kept 60 days, default — passes strict signups such as doremi.ai; mail is fetched once a minute, so delivery can take up to about 75 seconds)
+  - **Mail123** (15 selectable domains such as `mail123.fr` and `mail123.tech`, mail kept 7 days, random address; free API has a 50/hour read limit per IP, so auto-refresh backs off on 429)
+  - **Tsukaisute** (`postmarkbox.uk`, random address, mail kept 24 hours)
+  - **Emailbin** (`emailbin.net`, custom alphanumeric name, ephemeral public inbox, 1–2 minute delivery)
+  - **NenzMail** (random domains such as `zlkcyber.xyz`, mail kept about 1 hour)
   - **Guerrilla Mail** (private session token, rotating domains, mail kept about 1 hour)
   - **Maildrop** (public inbox on `maildrop.cc`, mail kept up to 24 hours)
 - Multiple saved mailboxes on the device, with background polling for inactive mailboxes
@@ -32,11 +36,14 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 
 ## How it works
 
-This is the static cloud edition of KLS Temp. It talks directly from the browser to the public Guerrilla Mail, Maildrop and MailTempo APIs using CORS. Address metadata is stored in `localStorage`; opened messages and metadata are cached in the IndexedDB vault.
+This is the static cloud edition of KLS Temp. It talks directly from the browser to the public MailTempo, Mail123, Tsukaisute, Emailbin, NenzMail, Guerrilla Mail and Maildrop APIs using CORS. Address metadata is stored in `localStorage`; opened messages and metadata are cached in the IndexedDB vault.
 
 Limits inherited from the free providers:
 
+- No disposable domain is accepted by every website. Strict sites block known disposable domains; if one provider or domain is rejected, try another provider/domain or use a real/custom-domain mailbox.
 - MailTempo inboxes are public: anyone who knows the address can read them. Mail is kept for 60 days and fetched once a minute, so delivery can take up to about 75 seconds.
+- Mail123 has 15 domains and keeps mail for 7 days. Its free API allows 5 mailbox creations/minute and 10 reads/minute (50/hour) per IP; the app slows polling and backs off on 429.
+- Tsukaisute keeps mail for 24 hours; Emailbin is ephemeral and can take 1–2 minutes; NenzMail keeps mail about 1 hour.
 - Guerrilla Mail keeps a session alive for about 1 hour of inactivity and deletes old mail after about 1 hour.
 - Maildrop inboxes are public: anyone who knows the mailbox name can read them, and mail is kept up to 24 hours.
 - Custom domains, inbound SMTP/IMAP, SMS and webhooks belong to the full self-hosted KLS Temp server edition.
