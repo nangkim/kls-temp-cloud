@@ -16,12 +16,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="KLS Temp Cloud">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self'; connect-src 'self' https://api.guerrillamail.com https://api.maildrop.cc; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self'; connect-src 'self' https://api.guerrillamail.com https://api.maildrop.cc https://tempsmsbox.com; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>KLS Temp Cloud — Free 24/7 Temp Mail</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20270102-3">
+  <link rel="stylesheet" href="./styles.css?v=20270102-5">
   <link rel="preload" href="./fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -62,10 +62,16 @@
           <div class="eyebrow">Your addresses</div>
           <h2>Temp mailboxes</h2>
         </div>
-        <button id="new-address-btn" class="btn primary sm" type="button" title="New address (N)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-          New
-        </button>
+        <div class="side-head-actions">
+          <button id="sms-btn" class="btn ghost sm" type="button" title="Temp SMS numbers">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            SMS
+          </button>
+          <button id="new-address-btn" class="btn primary sm" type="button" title="New address (N)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            New
+          </button>
+        </div>
       </div>
       <div id="label-filters" class="label-filters" role="tablist" aria-label="Filter by category"></div>
       <div id="mailbox-list" class="mailbox-list" role="list"></div>
@@ -88,6 +94,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             Create temp address
           </button>
+          <button id="empty-sms-btn" class="btn lg" type="button">Temp SMS numbers</button>
           <button id="empty-forward-btn" class="btn lg" type="button">Forward Gmail / EDU / Work</button>
         </div>
         <div class="feature-row">
@@ -258,6 +265,52 @@
     </div>
   </dialog>
 
+  <dialog id="sms-dialog" class="modal wide sms-modal">
+    <div class="sms-body">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Temp SMS</div>
+          <h2>Receive SMS online</h2>
+        </div>
+        <button type="button" id="sms-close-btn" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="sms-warning">Public free numbers from <a href="https://tempsmsbox.com" target="_blank" rel="noopener noreferrer">TempSMSBox</a>. Anyone can read these messages — use only for tests and non-sensitive signups.</div>
+      <div class="sms-controls">
+        <label class="sms-field"><span>Country</span><select id="sms-country" class="select-input"></select></label>
+        <button id="sms-refresh-btn" class="btn sm" type="button">Refresh numbers</button>
+      </div>
+      <div class="sms-layout">
+        <div class="sms-numbers-pane">
+          <div class="sms-pane-head">Numbers <span id="sms-numbers-count" class="muted small"></span></div>
+          <div id="sms-number-list" class="sms-number-list"><div class="sms-placeholder">Loading numbers…</div></div>
+        </div>
+        <div class="sms-inbox-pane">
+          <div id="sms-empty" class="sms-empty">
+            <b>Pick a number</b>
+            <span>Incoming SMS and OTP codes will appear here automatically.</span>
+          </div>
+          <div id="sms-inbox" class="hidden">
+            <div class="sms-active">
+              <div class="sms-active-main">
+                <div class="eyebrow">Selected number</div>
+                <code id="sms-active-number" class="sms-number"></code>
+                <div id="sms-active-meta" class="muted small"></div>
+              </div>
+              <div class="sms-active-actions">
+                <button id="sms-copy-number-btn" class="btn ghost sm" type="button">Copy</button>
+                <button id="sms-load-btn" class="btn sm" type="button">Refresh</button>
+              </div>
+            </div>
+            <div id="sms-message-list" class="sms-message-list"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions"><button type="button" id="sms-done-btn" class="btn">Done</button></div>
+    </div>
+  </dialog>
+
   <dialog id="settings-dialog" class="modal">
     <div class="forward-body">
       <div class="modal-head">
@@ -307,6 +360,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="./vendor/qrcode.js"></script>
-  <script type="module" src="./app.js?v=20270102-3"></script>
+  <script type="module" src="./app.js?v=20270102-5"></script>
 </body>
 </html>

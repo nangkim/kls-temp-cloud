@@ -24,6 +24,7 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 - **Hardened front-end** — CSP meta policy, no-referrer, sandboxed email reader, no third-party trackers, vendored QR library
 - **Categories / labels** — tag addresses as Gmail, EDU, Work, Teacher, Temp, Personal, Shopping or Other and filter the sidebar
 - **Real inbox bridge** — step-by-step forwarding wizard for Gmail, EDU, work and teacher inboxes; Maildrop is the forwarding target and the local vault keeps opened mail
+- **Temp SMS numbers** — pick a free public number by country (TempSMSBox API), read incoming SMS, detect and copy OTP codes automatically; public numbers, use for tests only
 - Hide/delete message, mobile reader with back navigation
 - Dark / light theme and installable PWA with offline shell and a "New temp address" app shortcut
 
@@ -36,6 +37,7 @@ Limits inherited from the free providers:
 - Guerrilla Mail keeps a session alive for about 1 hour of inactivity and deletes old mail after about 1 hour.
 - Maildrop inboxes are public: anyone who knows the mailbox name can read them, and mail is kept up to 24 hours.
 - Custom domains, inbound SMTP/IMAP, SMS and webhooks belong to the full self-hosted KLS Temp server edition.
+- Temp SMS numbers come from TempSMSBox's free public API; numbers and messages are public to anyone, so use them only for tests and never for sensitive accounts.
 
 ## Run locally (optional, developers only)
 

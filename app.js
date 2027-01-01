@@ -14,6 +14,8 @@ const els = {
   newAddressBtn: $('#new-address-btn'),
   emptyNewBtn: $('#empty-new-btn'),
   emptyForwardBtn: $('#empty-forward-btn'),
+  emptySmsBtn: $('#empty-sms-btn'),
+  smsBtn: $('#sms-btn'),
   forwardBtn: $('#forward-btn'),
   forwardBtnCard: $('#forward-btn-card'),
   labelFilters: $('#label-filters'),
@@ -70,6 +72,20 @@ const els = {
   qrCopyBtn: $('#qr-copy-btn'),
   qrCode: $('#qr-code'),
   qrAddress: $('#qr-address'),
+  smsDialog: $('#sms-dialog'),
+  smsCloseBtn: $('#sms-close-btn'),
+  smsDoneBtn: $('#sms-done-btn'),
+  smsCountry: $('#sms-country'),
+  smsRefreshBtn: $('#sms-refresh-btn'),
+  smsNumbersCount: $('#sms-numbers-count'),
+  smsNumberList: $('#sms-number-list'),
+  smsEmpty: $('#sms-empty'),
+  smsInbox: $('#sms-inbox'),
+  smsActiveNumber: $('#sms-active-number'),
+  smsActiveMeta: $('#sms-active-meta'),
+  smsCopyNumberBtn: $('#sms-copy-number-btn'),
+  smsLoadBtn: $('#sms-load-btn'),
+  smsMessageList: $('#sms-message-list'),
   toast: $('#toast'),
 };
 
@@ -99,6 +115,18 @@ const view = {
   installPrompt: null,
   creating: false,
   labelFilter: 'All',
+  sms: {
+    countries: null,
+    numbers: [],
+    country: '',
+    activeNumber: null,
+    activeMeta: null,
+    messages: [],
+    loadingNumbers: false,
+    loadingMessages: false,
+    pollTimer: null,
+    initialized: false,
+  },
 };
 
 function uid() {
@@ -1795,6 +1823,288 @@ function closeQrDialog() {
   else els.qrDialog.removeAttribute('open');
 }
 
+/* ---------------- temp SMS (TempSMSBox public API) ---------------- */
+
+const SMS_API = 'https://tempsmsbox.com/api/v1';
+const SMS_PREF_KEY = 'klstemp.cloud.sms.v1';
+
+function smsLoadPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(SMS_PREF_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+function smsSavePrefs() {
+  try {
+    localStorage.setItem(SMS_PREF_KEY, JSON.stringify({
+      country: view.sms.country || '',
+      number: view.sms.activeNumber || '',
+    }));
+  } catch { /* ignore storage errors */ }
+}
+
+async function smsFetch(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(`${SMS_API}${path}`, { cache: 'no-store', signal: controller.signal });
+    if (!res.ok) throw new Error(`SMS service returned HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    if (err && err.name === 'AbortError') throw new Error('SMS service timed out');
+    throw err instanceof Error ? err : new Error('SMS service unavailable');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function smsTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const diff = Date.now() - d.getTime();
+  if (diff >= 0 && diff < 60000) return 'just now';
+  if (diff >= 0 && diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff >= 0 && diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function decodeSmsText(text) {
+  return String(text || '')
+    .replace(/&#13;|&#x0?d;/gi, '\n')
+    .replace(/&#10;|&#x0?a;/gi, '\n')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'");
+}
+
+function smsPlaceholder(text) {
+  const div = document.createElement('div');
+  div.className = 'sms-placeholder';
+  div.textContent = text;
+  return div;
+}
+
+function renderSmsActiveMeta() {
+  const meta = view.sms.activeMeta || {};
+  const parts = [];
+  if (meta.country_name) parts.push(meta.country_name);
+  if (meta.status) parts.push(meta.status);
+  if (meta.last_message_at) parts.push(`last SMS ${smsTime(meta.last_message_at)}`);
+  if (meta.messages_total !== undefined) parts.push(`${meta.messages_total} total`);
+  els.smsActiveMeta.textContent = parts.join(' · ') || 'Waiting for incoming SMS…';
+}
+
+function renderSmsNumbers() {
+  els.smsNumberList.replaceChildren();
+  els.smsNumbersCount.textContent = view.sms.numbers.length ? `${view.sms.numbers.length} available` : '';
+  if (!view.sms.numbers.length) {
+    els.smsNumberList.append(smsPlaceholder('No numbers for this country right now. Try another country or refresh.'));
+    return;
+  }
+  for (const item of view.sms.numbers) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sms-number-item' + (item.number === view.sms.activeNumber ? ' active' : '');
+    const num = document.createElement('code');
+    num.textContent = item.number;
+    const meta = document.createElement('span');
+    const bits = [item.country_name || item.country];
+    if (item.last_message_at) bits.push(smsTime(item.last_message_at));
+    if (item.messages_total !== undefined) bits.push(`${item.messages_total} msgs`);
+    meta.textContent = bits.join(' · ');
+    btn.append(num, meta);
+    btn.addEventListener('click', () => selectSmsNumber(item.number));
+    els.smsNumberList.append(btn);
+  }
+}
+
+function renderSmsMessages() {
+  els.smsMessageList.replaceChildren();
+  if (!view.sms.messages.length) {
+    const empty = document.createElement('div');
+    empty.className = 'sms-empty';
+    empty.innerHTML = '<b>No SMS yet</b><span>Use this number on a site. New messages appear automatically within a few seconds.</span>';
+    els.smsMessageList.append(empty);
+    return;
+  }
+  for (const msg of view.sms.messages) {
+    const card = document.createElement('div');
+    card.className = 'sms-msg';
+    const head = document.createElement('div');
+    head.className = 'sms-msg-head';
+    const from = document.createElement('span');
+    from.className = 'sms-msg-from';
+    from.textContent = msg.from || 'Unknown sender';
+    const time = document.createElement('span');
+    time.className = 'sms-msg-time';
+    time.textContent = smsTime(msg.received_at);
+    head.append(from, time);
+    const text = document.createElement('div');
+    text.className = 'sms-msg-text';
+    const decodedText = decodeSmsText(msg.text || '');
+    text.textContent = decodedText;
+    card.append(head, text);
+    const code = msg.code || extractOtp(decodedText);
+    if (code) {
+      const row = document.createElement('div');
+      row.className = 'sms-msg-code';
+      const pill = document.createElement('span');
+      pill.className = 'sms-code-pill';
+      pill.textContent = code;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn ghost sm';
+      copyBtn.textContent = 'Copy code';
+      copyBtn.addEventListener('click', () => copyText(String(code), 'Code copied'));
+      row.append(pill, copyBtn);
+      card.append(row);
+    }
+    els.smsMessageList.append(card);
+  }
+}
+
+function clearSmsInbox() {
+  view.sms.activeNumber = null;
+  view.sms.activeMeta = null;
+  view.sms.messages = [];
+  view.sms.lastIds = null;
+  els.smsInbox.classList.add('hidden');
+  els.smsEmpty.classList.remove('hidden');
+  renderSmsNumbers();
+}
+
+async function selectSmsNumber(number) {
+  view.sms.activeNumber = number;
+  view.sms.activeMeta = view.sms.numbers.find((n) => n.number === number) || null;
+  view.sms.messages = [];
+  view.sms.lastIds = null;
+  smsSavePrefs();
+  renderSmsNumbers();
+  els.smsEmpty.classList.add('hidden');
+  els.smsInbox.classList.remove('hidden');
+  els.smsActiveNumber.textContent = number;
+  renderSmsActiveMeta();
+  els.smsMessageList.replaceChildren(smsPlaceholder('Loading SMS…'));
+  await loadSmsMessages();
+}
+
+async function loadSmsMessages({ silent = false } = {}) {
+  if (!view.sms.activeNumber || view.sms.loadingMessages) return;
+  view.sms.loadingMessages = true;
+  try {
+    const digits = view.sms.activeNumber.replace(/\D/g, '');
+    const data = await smsFetch(`/numbers/${digits}/messages?limit=50`);
+    if (data.number) view.sms.activeMeta = data.number;
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    const hadIds = view.sms.lastIds;
+    const newOnes = hadIds ? messages.filter((m) => !hadIds.has(String(m.id))) : [];
+    view.sms.lastIds = new Set(messages.map((m) => String(m.id)));
+    view.sms.messages = messages;
+    renderSmsActiveMeta();
+    renderSmsMessages();
+    if (newOnes.length) {
+      const first = newOnes[0];
+      const code = first.code || extractOtp(decodeSmsText(first.text || ''));
+      showToast(code ? `New SMS — code ${code}` : 'New SMS received');
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message || 'Could not load SMS');
+  } finally {
+    view.sms.loadingMessages = false;
+  }
+}
+
+async function loadSmsNumbers(preferredNumber) {
+  if (!view.sms.country) return;
+  view.sms.loadingNumbers = true;
+  els.smsNumberList.replaceChildren(smsPlaceholder('Loading numbers…'));
+  els.smsNumbersCount.textContent = '';
+  try {
+    const data = await smsFetch(`/numbers?country=${encodeURIComponent(view.sms.country)}&active_only=true&limit=30`);
+    view.sms.numbers = Array.isArray(data.numbers) ? data.numbers : [];
+    renderSmsNumbers();
+    const prefs = smsLoadPrefs();
+    const wanted = preferredNumber || view.sms.activeNumber || prefs.number;
+    const chosen = view.sms.numbers.find((n) => n.number === wanted) || view.sms.numbers[0];
+    if (chosen) await selectSmsNumber(chosen.number);
+    else clearSmsInbox();
+  } catch (err) {
+    els.smsNumberList.replaceChildren(smsPlaceholder(err.message || 'Could not load numbers'));
+  } finally {
+    view.sms.loadingNumbers = false;
+  }
+}
+
+async function loadSmsCountries() {
+  els.smsCountry.replaceChildren();
+  const loading = document.createElement('option');
+  loading.textContent = 'Loading countries…';
+  els.smsCountry.append(loading);
+  try {
+    const data = await smsFetch('/countries');
+    const countries = (Array.isArray(data.countries) ? data.countries : [])
+      .filter((c) => c && c.country && Number(c.numbers) > 0)
+      .sort((a, b) => Number(b.numbers) - Number(a.numbers));
+    view.sms.countries = countries;
+    const prefs = smsLoadPrefs();
+    view.sms.country = countries.some((c) => c.country === prefs.country)
+      ? prefs.country
+      : (countries.find((c) => c.country === 'US')?.country || countries[0]?.country || '');
+    els.smsCountry.replaceChildren();
+    for (const c of countries) {
+      const opt = document.createElement('option');
+      opt.value = c.country;
+      opt.textContent = `${c.country_name || c.country} (${c.numbers})`;
+      els.smsCountry.append(opt);
+    }
+    els.smsCountry.value = view.sms.country;
+    await loadSmsNumbers(prefs.number);
+  } catch (err) {
+    els.smsCountry.replaceChildren();
+    const fail = document.createElement('option');
+    fail.textContent = 'Unavailable';
+    els.smsCountry.append(fail);
+    els.smsNumberList.replaceChildren(smsPlaceholder(err.message || 'Could not load countries'));
+  }
+}
+
+function stopSmsPolling() {
+  if (view.sms.pollTimer) {
+    clearInterval(view.sms.pollTimer);
+    view.sms.pollTimer = null;
+  }
+}
+
+function startSmsPolling() {
+  stopSmsPolling();
+  view.sms.pollTimer = setInterval(() => {
+    if (!els.smsDialog.hasAttribute('open')) return;
+    if (view.sms.activeNumber && !view.sms.loadingMessages) loadSmsMessages({ silent: true });
+  }, 8000);
+}
+
+async function openSmsDialog() {
+  if (typeof els.smsDialog.showModal === 'function') els.smsDialog.showModal();
+  else els.smsDialog.setAttribute('open', '');
+  if (!view.sms.initialized) {
+    view.sms.initialized = true;
+    await loadSmsCountries();
+  } else if (view.sms.activeNumber) {
+    loadSmsMessages({ silent: true });
+  }
+  startSmsPolling();
+}
+
+function closeSmsDialog() {
+  stopSmsPolling();
+  if (typeof els.smsDialog.close === 'function') els.smsDialog.close();
+  else els.smsDialog.removeAttribute('open');
+}
+
 /* ---------------- boot ---------------- */
 
 function applyTheme() {
@@ -1861,6 +2171,27 @@ function bindEvents() {
   els.newAddressBtn.addEventListener('click', () => openNewDialog());
   els.emptyNewBtn.addEventListener('click', () => openNewDialog());
   els.emptyForwardBtn.addEventListener('click', openForwardDialog);
+  els.emptySmsBtn.addEventListener('click', openSmsDialog);
+  els.smsBtn.addEventListener('click', openSmsDialog);
+  els.smsCloseBtn.addEventListener('click', closeSmsDialog);
+  els.smsDoneBtn.addEventListener('click', closeSmsDialog);
+  els.smsDialog.addEventListener('close', stopSmsPolling);
+  els.smsDialog.addEventListener('click', (e) => {
+    if (e.target === els.smsDialog) closeSmsDialog();
+  });
+  els.smsCountry.addEventListener('change', async () => {
+    view.sms.country = els.smsCountry.value;
+    view.sms.activeNumber = null;
+    view.sms.messages = [];
+    view.sms.lastIds = null;
+    smsSavePrefs();
+    await loadSmsNumbers();
+  });
+  els.smsRefreshBtn.addEventListener('click', () => loadSmsNumbers(view.sms.activeNumber));
+  els.smsLoadBtn.addEventListener('click', () => loadSmsMessages());
+  els.smsCopyNumberBtn.addEventListener('click', () => {
+    if (view.sms.activeNumber) copyText(view.sms.activeNumber, 'Number copied');
+  });
   els.forwardBtn.addEventListener('click', openForwardDialog);
   els.forwardBtnCard.addEventListener('click', openForwardDialog);
   els.forwardCloseBtn.addEventListener('click', closeForwardDialog);
@@ -1935,7 +2266,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName ? e.target.tagName : '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
-    const dialogOpen = [els.newDialog, els.forwardDialog, els.settingsDialog, els.qrDialog].some((d) => d && d.hasAttribute('open'));
+    const dialogOpen = [els.newDialog, els.forwardDialog, els.settingsDialog, els.qrDialog, els.smsDialog].some((d) => d && d.hasAttribute('open'));
     if (e.key === 'Escape' && !dialogOpen && els.reader.classList.contains('open')) {
       view.activeMessageId = null;
       view.activeMessage = null;
