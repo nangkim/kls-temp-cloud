@@ -1,0 +1,34 @@
+# KLS Temp Cloud
+
+Free 24/7 disposable inbox that runs entirely in the browser and is hosted on GitHub Pages — no server, no PC, no installation required.
+
+## Features
+
+- Create random or custom-name temp addresses
+- Two providers:
+  - **Guerrilla Mail** (private session token, rotating domains, mail kept about 1 hour)
+  - **Maildrop** (public inbox on `maildrop.cc`, mail kept up to 24 hours)
+- Multiple saved mailboxes on the device
+- Automatic inbox polling every 8 seconds while the tab is open
+- Sandboxed HTML reader with remote images blocked by default, plus an opt-in **Load images** toggle
+- OTP code detection and one-click copy
+- Search, unread badges, hide/delete message, mobile reader with back navigation
+- Dark / light theme and installable PWA with offline shell
+
+## How it works
+
+This is the static cloud edition of KLS Temp. It talks directly from the browser to the public Guerrilla Mail and Maildrop APIs using CORS. Address metadata is stored in `localStorage`; message bodies are kept only in memory for the current tab.
+
+Limits inherited from the free providers:
+
+- Guerrilla Mail keeps a session alive for about 1 hour of inactivity and deletes old mail after about 1 hour.
+- Maildrop inboxes are public: anyone who knows the mailbox name can read them, and mail is kept up to 24 hours.
+- Custom domains, inbound SMTP/IMAP, SMS and webhooks belong to the full self-hosted KLS Temp server edition.
+
+## Run locally
+
+```bash
+python -m http.server 3090 --directory .
+```
+
+Open `http://127.0.0.1:3090/`.

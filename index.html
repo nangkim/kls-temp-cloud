@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070b13">
+  <meta name="description" content="KLS Temp Cloud — free 24/7 disposable email inbox that works on any website. No install, no server, no expiry of the site itself.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KLS Temp Cloud">
+  <title>KLS Temp Cloud — Free 24/7 Temp Mail</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css?v=20270101-1">
+  <link rel="preload" href="./fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to inbox</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z"/><path d="M4 7l8 6 8-6"/><path d="M13.5 14.5L11 19h2.2l-1 3 3.3-5h-2.1l1.1-2.5z" fill="currentColor" stroke="none"/></svg>
+      </span>
+      <div class="brand-text">
+        <span class="brand-name">KLS Temp</span>
+        <span class="brand-tag">Cloud Edition</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="net-status" class="status-pill live"><span class="pulse-dot"></span><span id="net-status-text">Live</span></span>
+      <button id="install-btn" class="icon-btn hidden" type="button" title="Install app" aria-label="Install app">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      </button>
+      <button id="theme-btn" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
+        <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="Mailboxes">
+      <div class="side-head">
+        <div>
+          <div class="eyebrow">Your addresses</div>
+          <h2>Temp mailboxes</h2>
+        </div>
+        <button id="new-address-btn" class="btn primary sm" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          New
+        </button>
+      </div>
+      <div id="mailbox-list" class="mailbox-list" role="list"></div>
+      <div class="side-note">
+        <div class="note-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Free cloud edition</div>
+        <p>Hosted on GitHub Pages, always online — no PC required. Mail is delivered by Guerrilla Mail (kept about 1 hour) or Maildrop (up to 24 hours).</p>
+      </div>
+    </aside>
+
+    <main id="main" class="main">
+      <section id="empty-state" class="empty-state">
+        <div class="empty-orb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></svg>
+        </div>
+        <h1>Your cloud inbox, ready anywhere.</h1>
+        <p>Create a disposable address and use it on any website. New mail appears automatically — no refresh needed.</p>
+        <button id="empty-new-btn" class="btn primary lg" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          Create temp address
+        </button>
+        <div class="feature-row">
+          <span>Works on any site</span><span>Real inboxes</span><span>Installable PWA</span><span>Dark / light</span>
+        </div>
+      </section>
+
+      <section id="inbox-view" class="inbox-view hidden">
+        <div class="address-card">
+          <div class="address-main">
+            <div class="eyebrow">Active address</div>
+            <div class="address-line">
+              <code id="active-email" class="address-text">—</code>
+              <button id="copy-address-btn" class="btn ghost sm" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Copy
+              </button>
+            </div>
+            <div id="active-meta" class="address-meta"></div>
+          </div>
+          <div class="address-actions">
+            <button id="refresh-btn" class="btn sm" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              Refresh
+            </button>
+            <button id="remove-mailbox-btn" class="btn danger-ghost sm" type="button">Remove</button>
+          </div>
+        </div>
+
+        <div id="expired-banner" class="banner warn hidden" role="alert">
+          <div><b>This address expired.</b> <span id="expired-text">The temporary mailbox session is no longer active. Create a fresh address to keep receiving mail.</span></div>
+          <button id="renew-btn" class="btn warn sm" type="button">New address</button>
+        </div>
+
+        <div class="inbox-toolbar">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="search-input" type="search" placeholder="Search sender, subject or preview…" autocomplete="off" aria-label="Search messages">
+          </div>
+          <div class="toolbar-right">
+            <span id="inbox-count" class="muted small">0 messages</span>
+            <span id="sync-label" class="sync-label muted small"></span>
+          </div>
+        </div>
+
+        <div class="split">
+          <div class="msg-pane">
+            <div id="message-list" class="message-list" role="list"></div>
+          </div>
+          <div id="reader" class="reader" aria-live="polite">
+            <div class="reader-empty">
+              <div class="reader-empty-ico">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21.75 6.75v10.5a2.25 2.25 0 0 1-2.25 2.25h-15a2.25 2.25 0 0 1-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0 0 19.5 4.5h-15a2.25 2.25 0 0 0-2.25 2.25m19.5 0v.243a2.25 2.25 0 0 1-1.07 1.916l-7.5 4.615a2.25 2.25 0 0 1-2.36 0L3.32 8.91a2.25 2.25 0 0 1-1.07-1.916V6.75"/></svg>
+              </div>
+              <b>Select a message</b>
+              <span>Your emails will appear here automatically.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="new-dialog" class="modal">
+    <form id="new-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">New temp address</div>
+          <h2>Create a mailbox</h2>
+        </div>
+        <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="provider-grid" role="radiogroup" aria-label="Mail provider">
+        <label class="provider-card selected" data-provider="guerrilla">
+          <input type="radio" name="provider" value="guerrilla" checked>
+          <span class="provider-badge g">G</span>
+          <span class="provider-info">
+            <b>Guerrilla Mail <span class="rec">Recommended</span></b>
+            <span>Private session token · rotating domains · mail kept about 1 hour</span>
+          </span>
+        </label>
+        <label class="provider-card" data-provider="maildrop">
+          <input type="radio" name="provider" value="maildrop">
+          <span class="provider-badge m">M</span>
+          <span class="provider-info">
+            <b>Maildrop <span class="beta">Public inbox</span></b>
+            <span>maildrop.cc · mail kept up to 24 hours · anyone who knows the name can read it</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="name-input">Address name <span class="muted">(optional)</span></label>
+        <div class="name-row">
+          <input id="name-input" type="text" maxlength="30" placeholder="e.g. kls.shop" autocomplete="off" spellcheck="false" inputmode="latin">
+          <span class="at-domain" id="domain-hint">@auto</span>
+          <button id="random-name-btn" class="btn ghost sm" type="button">Random</button>
+        </div>
+        <p id="name-hint" class="hint">Leave empty for a random name. Lowercase letters and numbers, 3–30 characters.</p>
+        <p id="form-error" class="form-error hidden" role="alert"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="cancel-btn" class="btn">Cancel</button>
+        <button type="submit" id="create-btn" class="btn primary">
+          <span class="btn-label">Create address</span>
+          <span class="btn-spinner hidden" aria-hidden="true"></span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js?v=20270101-1"></script>
+</body>
+</html>
