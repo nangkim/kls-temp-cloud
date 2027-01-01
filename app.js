@@ -55,6 +55,21 @@ const els = {
   forwardAddressBox: $('#forward-address-box'),
   forwardAddress: $('#forward-address'),
   forwardCopyBtn: $('#forward-copy-btn'),
+  settingsBtn: $('#settings-btn'),
+  settingsDialog: $('#settings-dialog'),
+  settingsCloseBtn: $('#settings-close-btn'),
+  settingsDoneBtn: $('#settings-done-btn'),
+  vaultStats: $('#vault-stats'),
+  exportBtn: $('#export-btn'),
+  importBtn: $('#import-btn'),
+  importFile: $('#import-file'),
+  qrBtn: $('#qr-btn'),
+  qrDialog: $('#qr-dialog'),
+  qrCloseBtn: $('#qr-close-btn'),
+  qrDoneBtn: $('#qr-done-btn'),
+  qrCopyBtn: $('#qr-copy-btn'),
+  qrCode: $('#qr-code'),
+  qrAddress: $('#qr-address'),
   toast: $('#toast'),
 };
 
@@ -269,6 +284,8 @@ async function mergeVault(mb, fetched) {
       ...item,
       archived: false,
       bodyHtml: saved.bodyHtml || item.bodyHtml,
+      bodyText: saved.bodyText || item.bodyText,
+      rawMime: saved.rawMime || item.rawMime,
       to: saved.to || item.to,
       contentType: saved.contentType || item.contentType,
       stored: true,
@@ -465,6 +482,7 @@ async function fetchGuerrillaMessage(mb, id) {
   if (!data.mail_subject && !data.mail_body && !data.mail_excerpt) {
     throw new Error('Message could not be loaded. It may have been deleted or expired.');
   }
+  const bodyHtml = String(data.mail_body || `<pre>${escapeHtml(data.mail_excerpt || '')}</pre>`);
   return {
     id: String(data.mail_id || id),
     from: String(data.mail_from || '(unknown sender)'),
@@ -472,8 +490,10 @@ async function fetchGuerrillaMessage(mb, id) {
     subject: String(data.mail_subject || '(no subject)'),
     timestamp: Number(data.mail_timestamp) > 0 ? Number(data.mail_timestamp) * 1000 : Date.now(),
     contentType: String(data.content_type || 'text'),
-    bodyHtml: String(data.mail_body || `<pre>${escapeHtml(data.mail_excerpt || '')}</pre>`),
+    bodyHtml,
+    bodyText: htmlToText(bodyHtml).slice(0, 20000),
     hasAttachments: Number(data.att) > 0,
+    rawMime: null,
   };
 }
 
@@ -579,7 +599,9 @@ async function fetchMaildropMessage(mb, id) {
     timestamp: Date.parse(m.date || '') || Date.now(),
     contentType: m.html ? 'text/html' : 'text',
     bodyHtml,
+    bodyText: htmlToText(bodyHtml).slice(0, 20000),
     hasAttachments: false,
+    rawMime: m.data || null,
   };
 }
 
@@ -932,7 +954,7 @@ function renderList() {
   const all = messagesFor(mb);
   const q = view.search.trim().toLowerCase();
   const filtered = q
-    ? all.filter((m) => `${m.from} ${m.subject} ${m.excerpt}`.toLowerCase().includes(q))
+    ? all.filter((m) => `${m.from} ${m.subject} ${m.excerpt} ${m.bodyText || ''}`.toLowerCase().includes(q))
     : all;
 
   els.inboxCount.textContent = q
@@ -1156,13 +1178,19 @@ function renderReader() {
 
   const actions = document.createElement('div');
   actions.className = 'reader-actions';
+  const emlBtn = document.createElement('button');
+  emlBtn.type = 'button';
+  emlBtn.className = 'btn ghost sm';
+  emlBtn.textContent = 'EML';
+  emlBtn.title = 'Download .eml';
+  emlBtn.addEventListener('click', () => downloadEml(mb, msg));
   const delBtn = document.createElement('button');
   delBtn.type = 'button';
   delBtn.className = 'btn danger-ghost sm';
   delBtn.textContent = mb.provider === 'maildrop' ? 'Hide' : 'Delete';
   delBtn.title = mb.provider === 'maildrop' ? 'Hide this message locally' : 'Delete message';
   delBtn.addEventListener('click', () => removeMessage(mb, msg.id));
-  actions.append(delBtn);
+  actions.append(emlBtn, delBtn);
 
   head.append(back, titleWrap, actions);
 
@@ -1349,6 +1377,8 @@ async function openMessage(id) {
       timestamp: item.timestamp,
       contentType: item.contentType || 'text/html',
       bodyHtml: item.bodyHtml,
+      bodyText: item.bodyText || '',
+      rawMime: item.rawMime || null,
       hasAttachments: Boolean(item.hasAttachments),
     };
     view.readerState = 'ready';
@@ -1365,6 +1395,8 @@ async function openMessage(id) {
     const updated = messagesFor(mb).map((m) => (m.id === id ? {
       ...m,
       bodyHtml: full.bodyHtml,
+      bodyText: full.bodyText,
+      rawMime: full.rawMime,
       to: full.to,
       contentType: full.contentType,
       stored: true,
@@ -1414,6 +1446,38 @@ async function removeMessage(mb, id) {
   renderList();
   renderReader();
   showToast(mb.provider === 'maildrop' ? 'Hidden locally' : 'Message deleted');
+}
+
+function buildEml(mb, msg) {
+  if (msg.rawMime) return String(msg.rawMime);
+  const headers = [
+    `From: ${msg.from || ''}`,
+    `To: ${msg.to || mb.email}`,
+    `Subject: ${msg.subject || ''}`,
+    `Date: ${new Date(msg.timestamp || Date.now()).toUTCString()}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+  ];
+  return `${headers.join('\r\n')}\r\n\r\n${String(msg.bodyHtml || '')}`;
+}
+
+function downloadEml(mb, msg) {
+  try {
+    const blob = new Blob([buildEml(mb, msg)], { type: 'message/rfc822' });
+    const url = URL.createObjectURL(blob);
+    const safeSubject = String(msg.subject || 'message').replace(/[^\w.-]+/g, '_').slice(0, 60) || 'message';
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeSubject}.eml`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('EML downloaded');
+  } catch {
+    showToast('Could not download EML');
+  }
 }
 
 async function copyText(text, successMsg) {
@@ -1587,6 +1651,150 @@ async function removeActiveMailbox() {
   if (next && !next.expired) syncActive();
 }
 
+async function vaultGetAllMessages() {
+  const db = await vaultOpen();
+  if (!db) return [];
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(VAULT_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+function normalizeBackupMailbox(raw) {
+  if (!raw || !raw.email || !raw.provider) return null;
+  return {
+    id: String(raw.id || uid()),
+    provider: raw.provider === 'maildrop' ? 'maildrop' : 'guerrilla',
+    email: String(raw.email),
+    token: raw.token ? String(raw.token) : null,
+    name: String(raw.name || String(raw.email).split('@')[0]),
+    createdAt: Number(raw.createdAt) || Date.now(),
+    lastSync: Number(raw.lastSync) || 0,
+    expired: Boolean(raw.expired),
+    readIds: Array.isArray(raw.readIds) ? raw.readIds.map(String) : [],
+    hiddenIds: Array.isArray(raw.hiddenIds) ? raw.hiddenIds.map(String) : [],
+    knownIds: Array.isArray(raw.knownIds) ? raw.knownIds.map(String) : undefined,
+    label: String(raw.label || 'Temp'),
+  };
+}
+
+async function openSettingsDialog() {
+  if (typeof els.settingsDialog.showModal === 'function') els.settingsDialog.showModal();
+  else els.settingsDialog.setAttribute('open', '');
+  els.vaultStats.textContent = 'Checking…';
+  const entries = await vaultGetAllMessages();
+  els.vaultStats.textContent = `${state.mailboxes.length} address${state.mailboxes.length === 1 ? '' : 'es'} · ${entries.length} message${entries.length === 1 ? '' : 's'} saved in this browser`;
+}
+
+function closeSettingsDialog() {
+  if (typeof els.settingsDialog.close === 'function') els.settingsDialog.close();
+  else els.settingsDialog.removeAttribute('open');
+}
+
+async function exportBackup() {
+  try {
+    const entries = await vaultGetAllMessages();
+    const backup = {
+      app: 'KLS Temp Cloud',
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      mailboxes: state.mailboxes.map((mb) => ({ ...mb })),
+      messages: entries,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kls-temp-backup-${stamp}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Backup exported (${entries.length} messages)`);
+  } catch {
+    showToast('Could not export backup');
+  }
+}
+
+async function importBackup(file) {
+  try {
+    const text = await file.text();
+    const data = JSON.parse(text);
+    if (!data || !Array.isArray(data.mailboxes)) throw new Error('Invalid backup file');
+    const idMap = new Map();
+    let added = 0;
+    for (const raw of data.mailboxes) {
+      const mb = normalizeBackupMailbox(raw);
+      if (!mb) continue;
+      let existing = state.mailboxes.find((m) => m.id === mb.id)
+        || state.mailboxes.find((m) => m.provider === mb.provider && m.email.toLowerCase() === mb.email.toLowerCase());
+      if (existing) {
+        if (mb.token) existing.token = mb.token;
+        if (mb.label) existing.label = mb.label;
+        existing.readIds = [...new Set([...(existing.readIds || []), ...mb.readIds])];
+        existing.knownIds = [...new Set([...(existing.knownIds || []), ...(mb.knownIds || [])])];
+        idMap.set(String(raw.id || mb.id), existing.id);
+      } else {
+        state.mailboxes.push(mb);
+        idMap.set(String(raw.id || mb.id), mb.id);
+        added += 1;
+      }
+    }
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    const grouped = new Map();
+    for (const msg of messages) {
+      if (!msg || !msg.mailboxId || !msg.id) continue;
+      const targetId = idMap.get(String(msg.mailboxId)) || msg.mailboxId;
+      if (!grouped.has(targetId)) grouped.set(targetId, []);
+      grouped.get(targetId).push({ ...msg, mailboxId: targetId, key: `${targetId}:${msg.id}` });
+    }
+    let restored = 0;
+    for (const [mailboxId, list] of grouped) {
+      await vaultPutMessages(mailboxId, list);
+      restored += list.length;
+    }
+    view.messages.clear();
+    state.activeId = state.activeId || state.mailboxes[0]?.id || null;
+    saveState();
+    await Promise.allSettled(state.mailboxes.map((mb) => hydrateVault(mb)));
+    renderAll();
+    if (activeMailbox() && !activeMailbox().expired) syncActive();
+    showToast(`Backup imported — ${added} new address${added === 1 ? '' : 'es'}, ${restored} message${restored === 1 ? '' : 's'}`);
+    closeSettingsDialog();
+  } catch (err) {
+    showToast(err.message === 'Invalid backup file' ? 'Invalid backup file' : 'Could not import backup');
+  }
+}
+
+function openQrDialog() {
+  const mb = activeMailbox();
+  if (!mb) return;
+  try {
+    if (typeof qrcode !== 'function') throw new Error('QR library missing');
+    const qr = qrcode(0, 'M');
+    qr.addData(mb.email);
+    qr.make();
+    els.qrCode.innerHTML = qr.createSvgTag(6, 4);
+    els.qrAddress.textContent = mb.email;
+    if (typeof els.qrDialog.showModal === 'function') els.qrDialog.showModal();
+    else els.qrDialog.setAttribute('open', '');
+  } catch {
+    showToast('Could not generate QR code');
+  }
+}
+
+function closeQrDialog() {
+  if (typeof els.qrDialog.close === 'function') els.qrDialog.close();
+  else els.qrDialog.removeAttribute('open');
+}
+
 /* ---------------- boot ---------------- */
 
 function applyTheme() {
@@ -1662,6 +1870,29 @@ function bindEvents() {
   els.forwardDialog.addEventListener('click', (e) => {
     if (e.target === els.forwardDialog) closeForwardDialog();
   });
+  els.settingsBtn.addEventListener('click', openSettingsDialog);
+  els.settingsCloseBtn.addEventListener('click', closeSettingsDialog);
+  els.settingsDoneBtn.addEventListener('click', closeSettingsDialog);
+  els.settingsDialog.addEventListener('click', (e) => {
+    if (e.target === els.settingsDialog) closeSettingsDialog();
+  });
+  els.exportBtn.addEventListener('click', exportBackup);
+  els.importBtn.addEventListener('click', () => els.importFile.click());
+  els.importFile.addEventListener('change', async () => {
+    const file = els.importFile.files && els.importFile.files[0];
+    els.importFile.value = '';
+    if (file) await importBackup(file);
+  });
+  els.qrBtn.addEventListener('click', openQrDialog);
+  els.qrCloseBtn.addEventListener('click', closeQrDialog);
+  els.qrDoneBtn.addEventListener('click', closeQrDialog);
+  els.qrDialog.addEventListener('click', (e) => {
+    if (e.target === els.qrDialog) closeQrDialog();
+  });
+  els.qrCopyBtn.addEventListener('click', () => {
+    const mb = activeMailbox();
+    if (mb) copyText(mb.email, 'Address copied');
+  });
   els.modalCloseBtn.addEventListener('click', closeNewDialog);
   els.cancelBtn.addEventListener('click', closeNewDialog);
   els.newDialog.addEventListener('click', (e) => {
@@ -1704,7 +1935,7 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName ? e.target.tagName : '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
-    const dialogOpen = els.newDialog.hasAttribute('open');
+    const dialogOpen = [els.newDialog, els.forwardDialog, els.settingsDialog, els.qrDialog].some((d) => d && d.hasAttribute('open'));
     if (e.key === 'Escape' && !dialogOpen && els.reader.classList.contains('open')) {
       view.activeMessageId = null;
       view.activeMessage = null;

@@ -513,6 +513,15 @@ html[data-theme="light"] .label-chip.edu { color: #1d4ed8; }
 .guide-steps a:hover { text-decoration: underline; }
 .forward-note { font-size: 11.5px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; line-height: 1.5; }
 .forward-note b { color: var(--text-2); }
+.settings-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border: 1px solid var(--border); background: var(--panel-2); border-radius: 12px; padding: 11px 12px;
+}
+.settings-row b { font-size: 13px; }
+.settings-row .small { margin-top: 2px; }
+.qr-box { display: flex; justify-content: center; padding: 6px 0; }
+.qr-box svg { width: 220px; height: 220px; background: #fff; border-radius: 14px; padding: 10px; box-shadow: var(--shadow-sm); }
+.qr-address { display: block; text-align: center; font-family: var(--mono); font-size: 13px; word-break: break-all; color: var(--text-2); }
 
 /* toast */
 .toast {

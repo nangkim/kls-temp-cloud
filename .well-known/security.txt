@@ -1,0 +1,4 @@
+Contact: https://github.com/nangkim/kls-temp-cloud/issues
+Preferred-Languages: en, my
+Canonical: https://nangkim.github.io/kls-temp-cloud/.well-known/security.txt
+Expires: 2027-12-31T00:00:00.000Z

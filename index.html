@@ -5,14 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#070b13">
   <meta name="description" content="KLS Temp Cloud — free 24/7 disposable email inbox that works on any website. No install, no server, no expiry of the site itself.">
+  <link rel="canonical" href="https://nangkim.github.io/kls-temp-cloud/">
+  <meta property="og:title" content="KLS Temp Cloud — Free 24/7 Temp Mail">
+  <meta property="og:description" content="Real temp inboxes, OTP detection, verification links, local vault and Gmail/EDU/work forwarding — free and always online.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://nangkim.github.io/kls-temp-cloud/">
+  <meta property="og:image" content="https://nangkim.github.io/kls-temp-cloud/icon-512.png">
+  <meta name="twitter:card" content="summary">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="KLS Temp Cloud">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self'; connect-src 'self' https://api.guerrillamail.com https://api.maildrop.cc; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>KLS Temp Cloud — Free 24/7 Temp Mail</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=20270102-2">
+  <link rel="stylesheet" href="./styles.css?v=20270102-3">
   <link rel="preload" href="./fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/satoshi-700.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -35,6 +44,9 @@
       </button>
       <button id="install-btn" class="icon-btn hidden" type="button" title="Install app" aria-label="Install app">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      </button>
+      <button id="settings-btn" class="icon-btn" type="button" title="Settings &amp; backup" aria-label="Settings and backup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
       <button id="theme-btn" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
         <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
@@ -96,6 +108,10 @@
               <button id="share-address-btn" class="btn ghost sm" type="button">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
                 Share
+              </button>
+              <button id="qr-btn" class="btn ghost sm" type="button" title="Show QR code">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14h1M14 20h1M18 18h3v3h-3z"/></svg>
+                QR
               </button>
             </div>
             <div id="active-meta" class="address-meta"></div>
@@ -242,8 +258,55 @@
     </div>
   </dialog>
 
+  <dialog id="settings-dialog" class="modal">
+    <div class="forward-body">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Settings</div>
+          <h2>Data &amp; backup</h2>
+        </div>
+        <button type="button" id="settings-close-btn" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="forward-lead">Mailboxes and opened messages are stored on this device only. Export a backup before clearing browser data or switching devices.</p>
+      <div class="settings-row">
+        <div><b>Local vault</b><div id="vault-stats" class="muted small">Checking…</div></div>
+        <button id="export-btn" class="btn primary sm" type="button">Export backup</button>
+      </div>
+      <div class="settings-row">
+        <div><b>Restore backup</b><div class="muted small">Merge a KLS Temp JSON backup into this device.</div></div>
+        <button id="import-btn" class="btn sm" type="button">Import backup</button>
+        <input id="import-file" class="hidden" type="file" accept=".json,application/json">
+      </div>
+      <div class="forward-note"><b>Privacy:</b> backup files include mailbox tokens and message bodies — keep them private. Removing an address deletes its local vault messages.</div>
+      <div class="modal-actions"><button type="button" id="settings-done-btn" class="btn">Done</button></div>
+    </div>
+  </dialog>
+
+  <dialog id="qr-dialog" class="modal qr-modal">
+    <div class="forward-body">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Share address</div>
+          <h2>Scan QR code</h2>
+        </div>
+        <button type="button" id="qr-close-btn" class="icon-btn" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="qr-code" class="qr-box"></div>
+      <code id="qr-address" class="qr-address"></code>
+      <div class="modal-actions">
+        <button type="button" id="qr-copy-btn" class="btn primary sm">Copy address</button>
+        <button type="button" id="qr-done-btn" class="btn sm">Done</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=20270102-2"></script>
+  <script src="./vendor/qrcode.js"></script>
+  <script type="module" src="./app.js?v=20270102-3"></script>
 </body>
 </html>

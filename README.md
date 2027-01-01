@@ -17,7 +17,11 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 - **Links in this email** panel — jump straight to confirmation / verification links without digging through the HTML
 - Browser notifications, unread count in the tab title, PWA app badge, and new-mail toast
 - Share address (Web Share API with copy fallback), mark all read, search, unread badges
-- **Local vault (IndexedDB)** — opened messages and metadata stay readable in this browser even after the provider purges them or the network is offline
+- **Local vault (IndexedDB)** — opened messages and metadata stay readable in this browser even after the provider purges them or the network is offline; full-text search covers stored message bodies
+- **Backup & restore** — export all addresses + vault messages as JSON and import them on another browser/device
+- **Download .eml** — save any opened message as an RFC822 file (Maildrop includes the original raw MIME and attachments)
+- **QR share** — generate an offline QR code for the active address
+- **Hardened front-end** — CSP meta policy, no-referrer, sandboxed email reader, no third-party trackers, vendored QR library
 - **Categories / labels** — tag addresses as Gmail, EDU, Work, Teacher, Temp, Personal, Shopping or Other and filter the sidebar
 - **Real inbox bridge** — step-by-step forwarding wizard for Gmail, EDU, work and teacher inboxes; Maildrop is the forwarding target and the local vault keeps opened mail
 - Hide/delete message, mobile reader with back navigation
