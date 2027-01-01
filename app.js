@@ -9,6 +9,7 @@ const els = {
   netStatus: $('#net-status'),
   netStatusText: $('#net-status-text'),
   installBtn: $('#install-btn'),
+  notifyBtn: $('#notify-btn'),
   themeBtn: $('#theme-btn'),
   newAddressBtn: $('#new-address-btn'),
   emptyNewBtn: $('#empty-new-btn'),
@@ -18,6 +19,8 @@ const els = {
   activeEmail: $('#active-email'),
   activeMeta: $('#active-meta'),
   copyAddressBtn: $('#copy-address-btn'),
+  shareAddressBtn: $('#share-address-btn'),
+  markAllBtn: $('#mark-all-btn'),
   refreshBtn: $('#refresh-btn'),
   removeMailboxBtn: $('#remove-mailbox-btn'),
   expiredBanner: $('#expired-banner'),
@@ -55,6 +58,8 @@ const view = {
   messages: new Map(),
   syncing: false,
   syncingMailboxId: null,
+  syncingIds: new Set(),
+  pollTick: 0,
   lastError: '',
   search: '',
   activeMessageId: null,
@@ -91,6 +96,7 @@ function loadState() {
       expired: Boolean(m.expired),
       readIds: Array.isArray(m.readIds) ? m.readIds.map(String) : [],
       hiddenIds: Array.isArray(m.hiddenIds) ? m.hiddenIds.map(String) : [],
+      knownIds: Array.isArray(m.knownIds) ? m.knownIds.map(String) : undefined,
     }));
     return {
       mailboxes,
@@ -116,6 +122,7 @@ function saveState() {
         expired: m.expired,
         readIds: m.readIds,
         hiddenIds: m.hiddenIds,
+        knownIds: m.knownIds,
       })),
       activeId: state.activeId,
       theme: state.theme,
@@ -442,70 +449,126 @@ function updateSyncLabel() {
   }
 }
 
-async function syncActive({ manual = false } = {}) {
-  const mb = activeMailbox();
-  if (!mb) return;
-  if (view.syncing && !manual) return;
-  if (view.syncing && view.syncingMailboxId === mb.id) return;
-  view.syncing = true;
-  view.syncingMailboxId = mb.id;
-  view.lastError = '';
-  setStatus('syncing', 'Syncing');
-  updateSyncLabel();
-  renderSidebar();
-  const startedId = mb.id;
+function updateTitle() {
+  const unread = state.mailboxes.reduce((sum, mb) => sum + unreadCount(mb), 0);
+  document.title = `${unread ? `(${unread}) ` : ''}KLS Temp Cloud — Free 24/7 Temp Mail`;
+  if ('setAppBadge' in navigator) {
+    if (unread > 0) navigator.setAppBadge(unread).catch(() => {});
+    else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  }
+}
+
+function notifyNewMail(mb, newOnes) {
+  const first = newOnes[0];
+  const summary = newOnes.length === 1
+    ? `${displaySender(first.from)}: ${first.subject}`
+    : `${newOnes.length} new messages in ${mb.email}`;
+  showToast(`New mail — ${summary}`);
+  if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+    try {
+      new Notification('KLS Temp Cloud — new mail', {
+        body: `${mb.email}\n${summary}`,
+        icon: './icon-192.png',
+        tag: `kls-${mb.id}`,
+      });
+    } catch { /* notifications can fail silently on some platforms */ }
+  }
+}
+
+async function syncMailbox(mb, { manual = false, silent = false } = {}) {
+  if (!mb || view.syncingIds.has(mb.id)) return;
+  const isActive = state.activeId === mb.id;
+  let clearReader = false;
+  view.syncingIds.add(mb.id);
+  if (isActive) {
+    view.syncing = true;
+    view.syncingMailboxId = mb.id;
+    view.lastError = '';
+    setStatus('syncing', 'Syncing');
+    updateSyncLabel();
+    renderSidebar();
+  }
   try {
     const list = await fetchMessages(mb);
-    if (state.activeId !== startedId) return;
+    const hadKnown = Array.isArray(mb.knownIds);
+    const knownSet = new Set(mb.knownIds || []);
+    const newOnes = hadKnown ? list.filter((m) => !knownSet.has(m.id)) : [];
     view.messages.set(mb.id, list);
+    mb.knownIds = list.map((m) => m.id).slice(0, 200);
     mb.lastSync = Date.now();
     mb.expired = false;
-    if (view.activeMessageId && !list.some((m) => m.id === view.activeMessageId)) {
+    if (isActive && view.activeMessageId && !list.some((m) => m.id === view.activeMessageId)) {
       view.activeMessageId = null;
       view.activeMessage = null;
       view.readerState = 'empty';
+      clearReader = true;
       closeReaderMobile();
     }
     saveState();
-    if (manual) showToast('Inbox refreshed');
+    if (newOnes.length && !silent) notifyNewMail(mb, newOnes);
+    if (isActive && manual) showToast('Inbox refreshed');
   } catch (err) {
-    if (state.activeId !== startedId) return;
     if (err.code === 'EXPIRED') {
       mb.expired = true;
       view.messages.set(mb.id, []);
       saveState();
-      if (view.activeMessageId) {
-        view.activeMessageId = null;
-        view.activeMessage = null;
-        view.readerState = 'empty';
-        closeReaderMobile();
+      if (isActive) {
+        if (view.activeMessageId) {
+          view.activeMessageId = null;
+          view.activeMessage = null;
+          view.readerState = 'empty';
+          clearReader = true;
+          closeReaderMobile();
+        }
+        showToast('This address expired — create a new one');
       }
-      showToast('This address expired — create a new one');
     } else {
-      view.lastError = err.message || 'Sync failed';
-      showToast(view.lastError);
+      if (isActive) {
+        view.lastError = err.message || 'Sync failed';
+        if (!silent) showToast(view.lastError);
+      }
     }
   } finally {
-    view.syncing = false;
-    view.syncingMailboxId = null;
-    if (state.activeId === startedId) {
-      if (navigator.onLine === false) setStatus('offline', 'Offline');
-      else setStatus('live', 'Live');
-      updateSyncLabel();
+    view.syncingIds.delete(mb.id);
+    if (isActive) {
+      view.syncing = false;
+      view.syncingMailboxId = null;
+      if (state.activeId === mb.id) {
+        if (navigator.onLine === false) setStatus('offline', 'Offline');
+        else setStatus('live', 'Live');
+        updateSyncLabel();
+        renderSidebar();
+        renderAddressCard();
+        renderList();
+        if (clearReader) renderReader();
+      }
+    } else {
       renderSidebar();
-      renderAddressCard();
-      renderList();
-      renderReader();
     }
   }
+}
+
+function syncActive(opts = {}) {
+  const mb = activeMailbox();
+  if (!mb) return;
+  return syncMailbox(mb, opts);
+}
+
+async function syncInactive() {
+  const jobs = state.mailboxes
+    .filter((mb) => mb.id !== state.activeId && !mb.expired && !view.syncingIds.has(mb.id))
+    .map((mb) => syncMailbox(mb, { silent: true }));
+  await Promise.allSettled(jobs);
 }
 
 function startPolling() {
   if (view.pollTimer) clearInterval(view.pollTimer);
   view.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    if (!activeMailbox() || view.syncing) return;
-    syncActive();
+    if (!activeMailbox()) return;
+    if (!view.syncing) syncActive();
+    view.pollTick += 1;
+    if (view.pollTick % 3 === 0) syncInactive();
   }, POLL_MS);
 }
 
@@ -556,6 +619,32 @@ function htmlToText(html) {
   }
 }
 
+function extractLinks(html) {
+  const out = [];
+  const seen = new Set();
+  const add = (href, label) => {
+    const clean = String(href || '').trim();
+    if (!/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ href: clean, label: String(label || '').replace(/\s+/g, ' ').trim() || clean });
+  };
+  try {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    for (const a of doc.querySelectorAll('a[href]')) add(a.getAttribute('href'), a.textContent);
+  } catch { /* fall through to text scan */ }
+  const text = htmlToText(html);
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"')\]]+/g)) add(match[0], match[0]);
+  return out.slice(0, 6);
+}
+
+function linkHost(href) {
+  try {
+    return new URL(href).hostname.replace(/^www\./, '');
+  } catch {
+    return href;
+  }
+}
+
 function renderSidebar() {
   els.mailboxList.replaceChildren();
   if (!state.mailboxes.length) {
@@ -563,6 +652,7 @@ function renderSidebar() {
     empty.className = 'list-empty';
     empty.innerHTML = '<b>No addresses yet</b><span>Tap New to create your first temp inbox.</span>';
     els.mailboxList.append(empty);
+    updateTitle();
     return;
   }
   for (const mb of state.mailboxes) {
@@ -606,6 +696,7 @@ function renderSidebar() {
     btn.addEventListener('click', () => selectMailbox(mb.id));
     els.mailboxList.append(btn);
   }
+  updateTitle();
 }
 
 function renderAddressCard() {
@@ -639,6 +730,7 @@ function renderList() {
   els.inboxCount.textContent = q
     ? `${filtered.length} of ${all.length} messages`
     : `${all.length} message${all.length === 1 ? '' : 's'}`;
+  els.markAllBtn.classList.toggle('hidden', unreadCount(mb) === 0);
   els.messageList.replaceChildren();
 
   if (!filtered.length) {
@@ -889,6 +981,35 @@ function renderReader() {
     copyOtp.addEventListener('click', () => copyText(otp, 'Code copied'));
     card.append(left, copyOtp);
     body.append(card);
+  }
+
+  const links = extractLinks(msg.bodyHtml);
+  if (links.length) {
+    const linksCard = document.createElement('div');
+    linksCard.className = 'links-card';
+    const linksHead = document.createElement('div');
+    linksHead.className = 'links-head';
+    linksHead.textContent = 'Links in this email';
+    const linksList = document.createElement('div');
+    linksList.className = 'links-list';
+    links.forEach((link, index) => {
+      const a = document.createElement('a');
+      a.className = 'link-pill';
+      a.href = link.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      const label = document.createElement('span');
+      label.className = 'link-label';
+      const shortLabel = link.label.length > 34 ? link.label.slice(0, 32).trim() + '…' : link.label;
+      label.textContent = shortLabel && !/^https?:\/\//i.test(shortLabel) ? shortLabel : `Open link ${index + 1}`;
+      const host = document.createElement('span');
+      host.className = 'link-host';
+      host.textContent = linkHost(link.href);
+      a.append(label, host);
+      linksList.append(a);
+    });
+    linksCard.append(linksHead, linksList);
+    body.append(linksCard);
   }
 
   const tools = document.createElement('div');
@@ -1197,6 +1318,55 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', state.theme === 'light' ? '#f2f5fa' : '#070b13');
 }
 
+function updateNotifyButton() {
+  if (!els.notifyBtn) return;
+  if (!('Notification' in window)) {
+    els.notifyBtn.classList.add('hidden');
+    return;
+  }
+  const granted = Notification.permission === 'granted';
+  els.notifyBtn.classList.toggle('active', granted);
+  els.notifyBtn.title = granted
+    ? 'New-mail notifications are on'
+    : Notification.permission === 'denied'
+      ? 'Notifications are blocked in browser settings'
+      : 'Enable new-mail notifications';
+}
+
+async function toggleNotifications() {
+  if (!('Notification' in window)) {
+    showToast('Notifications are not supported in this browser');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    showToast('New-mail notifications are already on');
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    showToast('Notifications are blocked in browser settings');
+    return;
+  }
+  try {
+    const result = await Notification.requestPermission();
+    updateNotifyButton();
+    showToast(result === 'granted' ? 'New-mail notifications on' : 'Notifications not enabled');
+  } catch {
+    showToast('Could not enable notifications');
+  }
+}
+
+function markAllRead() {
+  const mb = activeMailbox();
+  if (!mb) return;
+  for (const msg of messagesFor(mb)) {
+    if (!mb.readIds.includes(String(msg.id))) mb.readIds.push(String(msg.id));
+  }
+  saveState();
+  renderSidebar();
+  renderList();
+  showToast('All messages marked read');
+}
+
 function bindEvents() {
   els.themeBtn.addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -1222,12 +1392,52 @@ function bindEvents() {
     const mb = activeMailbox();
     if (mb) copyText(mb.email, 'Address copied');
   });
+  els.shareAddressBtn.addEventListener('click', async () => {
+    const mb = activeMailbox();
+    if (!mb) return;
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({ title: 'KLS Temp Cloud address', text: mb.email });
+      } catch (err) {
+        if (!err || err.name !== 'AbortError') copyText(mb.email, 'Address copied');
+      }
+    } else {
+      copyText(mb.email, 'Address copied');
+    }
+  });
+  els.markAllBtn.addEventListener('click', markAllRead);
+  els.notifyBtn.addEventListener('click', toggleNotifications);
   els.refreshBtn.addEventListener('click', () => syncActive({ manual: true }));
   els.removeMailboxBtn.addEventListener('click', removeActiveMailbox);
   els.renewBtn.addEventListener('click', openNewDialog);
   els.searchInput.addEventListener('input', () => {
     view.search = els.searchInput.value;
     renderList();
+  });
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName ? e.target.tagName : '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+    const dialogOpen = els.newDialog.hasAttribute('open');
+    if (e.key === 'Escape' && !dialogOpen && els.reader.classList.contains('open')) {
+      view.activeMessageId = null;
+      view.activeMessage = null;
+      view.readerState = 'empty';
+      closeReaderMobile();
+      renderList();
+      renderReader();
+      return;
+    }
+    if (typing || dialogOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      els.searchInput.focus();
+    } else if (e.key.toLowerCase() === 'n') {
+      e.preventDefault();
+      openNewDialog();
+    } else if (e.key.toLowerCase() === 'r' && activeMailbox()) {
+      e.preventDefault();
+      syncActive({ manual: true });
+    }
   });
   window.addEventListener('online', () => {
     setStatus('live', 'Live');
@@ -1258,11 +1468,17 @@ function bindEvents() {
 function init() {
   applyTheme();
   bindEvents();
+  updateNotifyButton();
   renderAll();
   setStatus(navigator.onLine === false ? 'offline' : 'live', navigator.onLine === false ? 'Offline' : 'Live');
   startPolling();
   const mb = activeMailbox();
   if (mb && !mb.expired) syncActive();
+  if (state.mailboxes.length > 1) setTimeout(() => syncInactive(), 1500);
+  if (new URLSearchParams(location.search).has('new')) {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(openNewDialog, 120);
+  }
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch(() => { /* offline shell is optional */ });

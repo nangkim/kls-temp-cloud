@@ -10,12 +10,15 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 - Two providers:
   - **Guerrilla Mail** (private session token, rotating domains, mail kept about 1 hour)
   - **Maildrop** (public inbox on `maildrop.cc`, mail kept up to 24 hours)
-- Multiple saved mailboxes on the device
+- Multiple saved mailboxes on the device, with background polling for inactive mailboxes
 - Automatic inbox polling every 8 seconds while the tab is open
 - Sandboxed HTML reader with remote images blocked by default, plus an opt-in **Load images** toggle
 - OTP code detection and one-click copy
-- Search, unread badges, hide/delete message, mobile reader with back navigation
-- Dark / light theme and installable PWA with offline shell
+- **Links in this email** panel — jump straight to confirmation / verification links without digging through the HTML
+- Browser notifications, unread count in the tab title, PWA app badge, and new-mail toast
+- Share address (Web Share API with copy fallback), mark all read, search, unread badges
+- Hide/delete message, mobile reader with back navigation
+- Dark / light theme and installable PWA with offline shell and a "New temp address" app shortcut
 
 ## How it works
 
