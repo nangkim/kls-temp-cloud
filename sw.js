@@ -1,9 +1,9 @@
-const CACHE = 'klstemp-cloud-v10';
+const CACHE = 'klstemp-cloud-v11';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=20270102-8',
-  './app.js?v=20270102-8',
+  './styles.css?v=20270102-9',
+  './app.js?v=20270102-9',
   './vendor/qrcode.js',
   './manifest.webmanifest',
   './icon.svg',

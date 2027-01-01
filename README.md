@@ -7,8 +7,9 @@ Free 24/7 disposable inbox that runs entirely in the browser and is hosted on Gi
 ## Features
 
 - Create random or custom-name temp addresses
-- Seven providers with many domains for strict sites:
+- Eight providers with many domains for strict sites:
   - **MailTempo** (public inbox on `mailtempo.com`, mail kept 60 days, default — passes strict signups such as doremi.ai; mail is fetched once a minute, so delivery can take up to about 75 seconds)
+  - **kdigitalhub.site** (custom domain — accepted on strict sites; Cloudflare Email Routing catch-all forwards all aliases to a private MailTempo inbox read by KLS Temp)
   - **Mail123** (15 selectable domains such as `mail123.fr` and `mail123.tech`, mail kept 7 days, random address; free API has a 50/hour read limit per IP, so auto-refresh backs off on 429)
   - **Tsukaisute** (`postmarkbox.uk`, random address, mail kept 24 hours)
   - **Emailbin** (`emailbin.net`, custom alphanumeric name, ephemeral public inbox, 1–2 minute delivery)
@@ -40,7 +41,8 @@ This is the static cloud edition of KLS Temp. It talks directly from the browser
 
 Limits inherited from the free providers:
 
-- No disposable domain is accepted by every website. Strict sites block known disposable domains; if one provider or domain is rejected, try another provider/domain or use a real/custom-domain mailbox.
+- No disposable domain is accepted by every website. Strict sites block known disposable domains; if one provider or domain is rejected, try another provider/domain or the custom domain `kdigitalhub.site`.
+- `kdigitalhub.site` depends on Cloudflare Email Routing catch-all forwarding to the backing MailTempo inbox `kdigitalhub-kls7x2m@mailtempo.com`. All aliases share that forwarded inbox, and MailTempo's ~1 minute fetch delay applies.
 - MailTempo inboxes are public: anyone who knows the address can read them. Mail is kept for 60 days and fetched once a minute, so delivery can take up to about 75 seconds.
 - Mail123 has 15 domains and keeps mail for 7 days. Its free API allows 5 mailbox creations/minute and 10 reads/minute (50/hour) per IP; the app slows polling and backs off on 429.
 - Tsukaisute keeps mail for 24 hours; Emailbin is ephemeral and can take 1–2 minutes; NenzMail keeps mail about 1 hour.

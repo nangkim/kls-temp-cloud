@@ -237,6 +237,7 @@ html[data-theme="light"] .sidebar { background: rgba(255, 255, 255, 0.55); }
 .mb-avatar.tsukai { background: linear-gradient(135deg, #14b8a6, #0ea5e9); color: #fff; }
 .mb-avatar.emailbin { background: linear-gradient(135deg, #a855f7, #ec4899); color: #fff; }
 .mb-avatar.nenz { background: linear-gradient(135deg, #84cc16, #22c55e); color: #05251b; }
+.mb-avatar.kdigital { background: linear-gradient(135deg, #0ea5e9, #22d3ee); color: #04212b; }
 .mb-body { min-width: 0; flex: 1; display: block; }
 .mb-address { display: block; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; font-size: 11px; color: var(--muted); }
@@ -486,6 +487,7 @@ html[data-theme="light"] .label-chip.edu { color: #1d4ed8; }
 .provider-badge.k { background: linear-gradient(135deg, #14b8a6, #0ea5e9); color: #fff; }
 .provider-badge.e { background: linear-gradient(135deg, #a855f7, #ec4899); color: #fff; }
 .provider-badge.z { background: linear-gradient(135deg, #84cc16, #22c55e); color: #05251b; }
+.provider-badge.d { background: linear-gradient(135deg, #0ea5e9, #22d3ee); color: #04212b; }
 .provider-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .provider-info b { font-size: 12.5px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .provider-info span { font-size: 10.5px; color: var(--muted); line-height: 1.35; }

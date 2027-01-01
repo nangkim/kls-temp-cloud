@@ -9,6 +9,8 @@ const MAIL123_FALLBACK_DOMAINS = ['mail123.fr', 'mail456.fr', 'mail789.fr', 'mai
 const TSUKAI_API = 'https://tsukaisutemail.com/api/v1';
 const EMAILBIN_API = 'https://emailbin.net';
 const NENZ_API = 'https://api.nenzmail.com/api';
+const KDIGITAL_DOMAIN = 'kdigitalhub.site';
+const KDIGITAL_BACKING_EMAIL = 'kdigitalhub-kls7x2m@mailtempo.com';
 const POLL_MS = 8000;
 
 const $ = (sel) => document.querySelector(sel);
@@ -173,9 +175,10 @@ function loadState() {
     if (!parsed || !Array.isArray(parsed.mailboxes)) return fallback;
     const mailboxes = parsed.mailboxes.filter((m) => m && m.id && m.email && m.provider).map((m) => ({
       id: String(m.id),
-      provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz'].includes(m.provider) ? m.provider : 'guerrilla',
+      provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz', 'kdigitalhub'].includes(m.provider) ? m.provider : 'guerrilla',
       email: String(m.email),
       token: m.token ? String(m.token) : null,
+      backingEmail: m.backingEmail ? String(m.backingEmail) : null,
       name: String(m.name || m.email.split('@')[0]),
       createdAt: Number(m.createdAt) || Date.now(),
       lastSync: Number(m.lastSync) || 0,
@@ -203,6 +206,7 @@ function saveState() {
         provider: m.provider,
         email: m.email,
         token: m.token,
+        backingEmail: m.backingEmail || null,
         name: m.name,
         createdAt: m.createdAt,
         lastSync: m.lastSync,
@@ -378,6 +382,7 @@ function providerLabel(provider) {
   if (provider === 'tsukai') return 'Tsukaisute';
   if (provider === 'emailbin') return 'Emailbin';
   if (provider === 'nenz') return 'NenzMail';
+  if (provider === 'kdigitalhub') return 'kdigitalhub.site';
   return 'Guerrilla Mail';
 }
 
@@ -388,6 +393,7 @@ function providerRetention(provider) {
   if (provider === 'tsukai') return 'mail kept up to 24 hours';
   if (provider === 'emailbin') return 'ephemeral inbox (pruned often)';
   if (provider === 'nenz') return 'mail kept about 1 hour';
+  if (provider === 'kdigitalhub') return 'your own domain · mail kept up to 60 days';
   return 'mail kept about 1 hour';
 }
 
@@ -399,6 +405,7 @@ function providerWaitText(provider) {
   if (provider === 'mailtempo') return 'MailTempo checks for new mail once a minute, so delivery can take up to about 75 seconds.';
   if (provider === 'mail123') return 'Mail123 delivers quickly; if a strict site rejects one domain, try another domain or provider.';
   if (provider === 'emailbin') return 'Emailbin mail can take 1–2 minutes to arrive.';
+  if (provider === 'kdigitalhub') return 'Cloudflare forwards mail to MailTempo, which checks once a minute — delivery can take up to about 75 seconds.';
   return 'Use this address on any website. New messages appear automatically within a few seconds.';
 }
 
@@ -1144,6 +1151,36 @@ async function fetchNenzMessage(mb, id) {
   };
 }
 
+async function createKdigitalMailbox(name) {
+  const local = name || randomLocalName('kls');
+  const email = `${local}@${KDIGITAL_DOMAIN}`;
+  return {
+    id: uid(),
+    provider: 'kdigitalhub',
+    email,
+    token: null,
+    backingEmail: KDIGITAL_BACKING_EMAIL,
+    name: local,
+    createdAt: Date.now(),
+    lastSync: 0,
+    expired: false,
+    readIds: [],
+    hiddenIds: [],
+  };
+}
+
+async function fetchKdigitalMessages(mb) {
+  const backing = mb.backingEmail || KDIGITAL_BACKING_EMAIL;
+  const list = await fetchMailtempoMessages({ ...mb, email: backing });
+  return list.map((m) => ({ ...m, provider: 'kdigitalhub' }));
+}
+
+async function fetchKdigitalMessage(mb, id) {
+  const backing = mb.backingEmail || KDIGITAL_BACKING_EMAIL;
+  const full = await fetchMailtempoMessage({ ...mb, email: backing }, id);
+  return { ...full, to: mb.email, provider: 'kdigitalhub' };
+}
+
 /* ---------------- sync ---------------- */
 
 async function fetchMessages(mb) {
@@ -1153,6 +1190,7 @@ async function fetchMessages(mb) {
   if (mb.provider === 'tsukai') return fetchTsukaiMessages(mb);
   if (mb.provider === 'emailbin') return fetchEmailbinMessages(mb);
   if (mb.provider === 'nenz') return fetchNenzMessages(mb);
+  if (mb.provider === 'kdigitalhub') return fetchKdigitalMessages(mb);
   return fetchGuerrillaMessages(mb);
 }
 
@@ -1163,6 +1201,7 @@ async function fetchMessage(mb, id) {
   if (mb.provider === 'tsukai') return fetchTsukaiMessage(mb, id);
   if (mb.provider === 'emailbin') return fetchEmailbinMessage(mb, id);
   if (mb.provider === 'nenz') return fetchNenzMessage(mb, id);
+  if (mb.provider === 'kdigitalhub') return fetchKdigitalMessage(mb, id);
   return fetchGuerrillaMessage(mb, id);
 }
 
@@ -1464,7 +1503,7 @@ function renderSidebar() {
     btn.title = mb.email;
 
     const avatar = document.createElement('span');
-    const avatarTone = { maildrop: ' maildrop', mailtempo: ' tempo', mail123: ' mail123', tsukai: ' tsukai', emailbin: ' emailbin', nenz: ' nenz' }[mb.provider] || '';
+    const avatarTone = { maildrop: ' maildrop', mailtempo: ' tempo', mail123: ' mail123', tsukai: ' tsukai', emailbin: ' emailbin', nenz: ' nenz', kdigitalhub: ' kdigital' }[mb.provider] || '';
     avatar.className = 'mb-avatar' + avatarTone;
     avatar.textContent = (mb.email[0] || '?').toUpperCase();
 
@@ -2155,8 +2194,11 @@ function updateProviderUI() {
   else if (provider === 'emailbin') domainHint = '@emailbin.net';
   else if (provider === 'tsukai') domainHint = '@postmarkbox.uk';
   else if (provider === 'mail123') domainHint = `@${(els.domainSelect && els.domainSelect.value) || 'mail123.fr'}`;
+  else if (provider === 'kdigitalhub') domainHint = `@${KDIGITAL_DOMAIN}`;
   els.domainHint.textContent = domainHint;
-  if (provider === 'mailtempo') {
+  if (provider === 'kdigitalhub') {
+    els.nameHint.textContent = 'Your own domain — accepted on strict sites that block disposable email. Choose any name; Cloudflare Email Routing forwards it to a private MailTempo inbox and KLS Temp reads it here. All aliases share one forwarded inbox; mail kept 60 days.';
+  } else if (provider === 'mailtempo') {
     els.nameHint.textContent = 'Leave empty for a random name. Lowercase letters, numbers, dots, dashes or underscores, 3–30 characters. Public inbox; mail kept 60 days; delivery can take up to ~75 seconds. Works on strict sites like doremi.ai.';
   } else if (provider === 'mail123') {
     els.nameHint.textContent = 'Random address on the selected domain. Mail123 has 15 domains and keeps mail 7 days. If a strict site rejects one domain, choose another domain or provider.';
@@ -2205,6 +2247,7 @@ async function handleCreateSubmit(event) {
     else if (provider === 'tsukai') mailbox = await createTsukaiMailbox();
     else if (provider === 'emailbin') mailbox = await createEmailbinMailbox(rawName || null);
     else if (provider === 'nenz') mailbox = await createNenzMailbox();
+    else if (provider === 'kdigitalhub') mailbox = await createKdigitalMailbox(rawName || null);
     else mailbox = await createGuerrillaMailbox(rawName || null);
     mailbox.label = (els.labelSelect && els.labelSelect.value) || 'Temp';
     state.mailboxes.unshift(mailbox);
@@ -2304,9 +2347,10 @@ function normalizeBackupMailbox(raw) {
   if (!raw || !raw.email || !raw.provider) return null;
   return {
     id: String(raw.id || uid()),
-    provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz'].includes(raw.provider) ? raw.provider : 'guerrilla',
+    provider: ['guerrilla', 'maildrop', 'mailtempo', 'mail123', 'tsukai', 'emailbin', 'nenz', 'kdigitalhub'].includes(raw.provider) ? raw.provider : 'guerrilla',
     email: String(raw.email),
     token: raw.token ? String(raw.token) : null,
+    backingEmail: raw.backingEmail ? String(raw.backingEmail) : null,
     name: String(raw.name || String(raw.email).split('@')[0]),
     createdAt: Number(raw.createdAt) || Date.now(),
     lastSync: Number(raw.lastSync) || 0,

@@ -8,3 +8,4 @@
 - **Tsukaisute Mail** public email API (`https://tsukaisutemail.com/api/v1`) — runtime data source for public disposable inboxes on `postmarkbox.uk`. No affiliation; inboxes are public and mail is retained for 24 hours.
 - **Emailbin** public email API (`https://emailbin.net`) — runtime data source for public ephemeral inboxes on `emailbin.net`. No affiliation; inboxes are public.
 - **NenzMail** public email API (`https://api.nenzmail.com/api`) — runtime data source for public disposable inboxes. No affiliation; inboxes are public and mail is retained for about 1 hour.
+- **Cloudflare Email Routing** — forwards `kdigitalhub.site` mail to the backing MailTempo inbox for the custom-domain provider. Cloudflare is not affiliated with KLS Temp.
